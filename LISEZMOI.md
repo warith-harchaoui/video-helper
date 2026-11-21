@@ -12,6 +12,8 @@
 
 Video Helper est une bibliothèque Python qui fournit des fonctions utilitaires pour le traitement de fichiers vidéo. Elle inclut le chargement, la conversion, l'extraction de frames ainsi que la manipulation de formats de sous-titres.
 
+Laissez une [⭐️](https://github.com/warith-harchaoui/video-helper) sur GitHub si mon aide le mérite.
+
 ## La promesse
 
 **Local-first, par conception.** video-helper s'exécute entièrement sur votre machine, avec des outils open source (ffmpeg). Vos données ne quittent jamais votre machine : aucune télémétrie, aucun compte, aucun verrouillage cloud. Vous gardez la main sur toute la chaîne. Fait partie de la suite [AI Helpers](https://github.com/warith-harchaoui/ai-helpers) : la souveraineté sur vos données grâce à l'open source local-first.

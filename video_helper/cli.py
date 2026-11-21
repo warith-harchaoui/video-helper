@@ -99,6 +99,7 @@ from . import (
 
 
 @click.group(
+    epilog="⭐️ on GitHub: https://github.com/warith-harchaoui/video-helper",
     context_settings={"help_option_names": ["-h", "--help"], "max_content_width": 100},
 )
 # ``None`` as the version: the package exposes no ``__version__``, so click
