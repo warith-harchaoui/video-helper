@@ -28,10 +28,13 @@ land under ``~/.cache/ai-helpers/models/`` (override with
 from __future__ import annotations
 
 import hashlib
+import logging
 import os
 from dataclasses import dataclass, field
 
 import os_helper as osh
+
+logger = logging.getLogger(__name__)
 
 # Default mirror on the user's own infrastructure. Runtime downloads prefer this
 # so there is no third-party (and specifically no HuggingFace) dependency once it
@@ -118,7 +121,7 @@ def _verify(path: str, sha256: str) -> bool:
             h.update(block)
     ok = h.hexdigest() == sha256
     if not ok:
-        osh.warning(f"faces.models: checksum mismatch for {os.path.basename(path)}")
+        logger.warning(f"faces.models: checksum mismatch for {os.path.basename(path)}")
     return ok
 
 
@@ -138,7 +141,7 @@ def ensure_model(name: str) -> str | None:
     """
     spec = REGISTRY.get(name)
     if spec is None:
-        osh.warning(f"faces.models: unknown model {name!r}")
+        logger.warning(f"faces.models: unknown model {name!r}")
         return None
 
     dest = osh.join(model_dir(), spec.filename)
@@ -149,15 +152,15 @@ def ensure_model(name: str) -> str | None:
     sources = [_base_url() + spec.filename, *spec.upstreams]
     for url in sources:
         try:
-            osh.info(f"faces.models: fetching {name} from {url}")
+            logger.info(f"faces.models: fetching {name} from {url}")
             osh.download_file(url, dest, check_url=False)
             if _verify(dest, spec.sha256):
                 return dest
         except Exception as exc:  # noqa: BLE001 — try the next source, never crash the pipeline
-            osh.warning(f"faces.models: source failed ({url}): {exc}")
+            logger.warning(f"faces.models: source failed ({url}): {exc}")
             continue
 
-    osh.warning(
+    logger.warning(
         f"faces.models: could not obtain {name!r} from any source — "
         "the caller must degrade gracefully"
     )

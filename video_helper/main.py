@@ -35,6 +35,7 @@ from __future__ import annotations
 import contextlib
 import fcntl
 import json
+import logging
 import os
 import platform
 import re
@@ -56,6 +57,8 @@ from vidgear.gears import VideoGear
 if TYPE_CHECKING:  # pragma: no cover — types only, never executed at runtime
     import av
     import torch
+
+logger = logging.getLogger(__name__)
 
 # Logging goes through os-helper (``osh.info/warning/error/debug``), the shared
 # logging surface for the AI Helpers suite. It respects ``osh.verbosity(...)``
@@ -99,7 +102,7 @@ def extract_unique_colors(srt_file_path: str) -> set[str]:
 
     Returns
     -------
-    Set[str]
+    set[str]
         A set of unique hex color codes found in the .srt file.
 
     Usage
@@ -128,7 +131,7 @@ def _generate_css_from_colors(color_codes: set[str], css_file_path: str) -> None
 
     Parameters
     ----------
-    color_codes : Set[str]
+    color_codes : set[str]
         A set of unique hex color codes.
     css_file_path : str
         Path to save the generated CSS file.
@@ -145,7 +148,7 @@ def _generate_css_from_colors(color_codes: set[str], css_file_path: str) -> None
             class_name = color.replace("#", "").lower()
             css_file.write(f"::cue(.{class_name}) {{ color: {color}; }}\n")
 
-    osh.info(f"CSS file generated: {css_file_path}")
+    logger.info(f"CSS file generated: {css_file_path}")
 
 
 def srt2vtt(srt_file_path: str, vtt_file_path: str = None, css_file_path: str = None) -> None:
@@ -222,7 +225,7 @@ def srt2vtt(srt_file_path: str, vtt_file_path: str = None, css_file_path: str = 
                 line = line.replace(",", ".")
             vtt_file.write(line)
 
-    osh.info(f"WebVTT saved: {vtt_file_path}")
+    logger.info(f"WebVTT saved: {vtt_file_path}")
 
 
 def _refuse_output_over_input(output_path: str, inputs: list[str]) -> None:
@@ -312,7 +315,7 @@ def is_valid_video_file(video_file: str) -> bool:
         return True
 
     if not osh.file_exists(video_file):
-        osh.info(f"Video file not found: {video_file}")
+        logger.info(f"Video file not found: {video_file}")
         return False
 
     valid = False
@@ -327,7 +330,7 @@ def is_valid_video_file(video_file: str) -> bool:
     if ext.lower() not in video_extensions:
         valid = False
 
-    osh.info(f"Video file {video_file} is {'valid' if valid else 'invalid'}")
+    logger.info(f"Video file {video_file} is {'valid' if valid else 'invalid'}")
     return valid
 
 
@@ -550,7 +553,7 @@ def video_converter(
     >>> video_converter("input.mp4", "output.mp4", frame_rate=30, width=640, height=480)
     >>> video_converter("input.mp4", "output.mp4", without_sound=True)
     """
-    osh.info(f"Converting video file:\n\t{input_video}\ninto\n\t{output_video}")
+    logger.info(f"Converting video file:\n\t{input_video}\ninto\n\t{output_video}")
 
     # Check if the input video file exists and is valid
     assert is_valid_video_file(input_video), f"Input video file not okay:\n\t{input_video}"
@@ -604,7 +607,7 @@ def video_converter(
                     # OTHER process's encode pile onto this thread's software fallback.
                     if vcodec == "libx264":
                         raise
-                    osh.warning(
+                    logger.warning(
                         f"  video_converter: hardware encode ({vcodec}) failed, retrying on libx264"
                     )
                     ffmpeg.input(input_video).output(
@@ -615,7 +618,7 @@ def video_converter(
                         threads=_MAX_THREADS,
                     ).run(overwrite_output=True, quiet=quiet)
         assert is_valid_video_file(output_video), f"Failed to convert video file:\n\t{output_video}"
-        osh.info(f"Video file converted successfully:\n{output_video}")
+        logger.info(f"Video file converted successfully:\n{output_video}")
         return
 
     # Ensure width and height are even
@@ -705,7 +708,7 @@ def video_converter(
     if without_sound:
         assert not d["has_sound"], f"Failed to remove audio from video file:\n\t{output_video}"
 
-    osh.info(f"Video file converted successfully:\n\t{output_video}")
+    logger.info(f"Video file converted successfully:\n\t{output_video}")
 
 
 # ──────────────────────────────────────────────────────────────────────────
@@ -1117,7 +1120,7 @@ def _extract_via_pyav(
         # would raise AttributeError instead of falling back, defeating the
         # graceful-degradation this except clause exists for.
         except (av.error.FFmpegError, ValueError) as exc:
-            osh.warning(
+            logger.warning(
                 "PyAV hwaccel=%r unavailable (%s); falling back to software decode",
                 hwaccel,
                 exc,
@@ -1275,7 +1278,7 @@ def _extract_via_ffmpeg_pipe(
         # Drain stderr for diagnostics.
         err = proc.stderr.read().decode("utf-8", errors="replace").strip()
         if err and proc.returncode not in (0, None):
-            osh.warning("ffmpeg stderr: %s", err)
+            logger.warning("ffmpeg stderr: %s", err)
 
 
 # ──────────────────────────────────────────────────────────────────────────
@@ -1807,7 +1810,7 @@ def extract_frames(
     )
     resolved_hwaccel = _resolve_hwaccel(hwaccel) if chosen in ("pyav", "ffmpeg-pipe") else None
 
-    osh.debug(
+    logger.debug(
         "extract_frames: backend=%s hwaccel=%s sparse=%s full_seq=%s range=[%s,%s] step=%s "
         "destination=%s device=%s batch_size=%s",
         chosen,
@@ -1824,7 +1827,7 @@ def extract_frames(
 
     if chosen == "vidgear":
         if http_headers:
-            osh.warning(
+            logger.warning(
                 "vidgear backend ignores http_headers — OpenCV doesn't surface "
                 "them cleanly. Auth-protected URLs (YouTube live, members-only, "
                 "age-gated content from youtube-helper) will likely 403. Use "
@@ -1908,7 +1911,7 @@ def dump_frames(frames_list: list[np.ndarray], output_movie: str, fps: int = 30)
 
     Parameters
     ----------
-    frames_list : List[np.ndarray]
+    frames_list : list[np.ndarray]
         Frames as ``(H, W, 3)`` **BGR uint8** numpy arrays — the OpenCV
         convention used throughout video-helper, identical to what
         :func:`extract_frames` (``destination="numpy"``) yields. Passing
@@ -1959,7 +1962,7 @@ def dump_frames(frames_list: list[np.ndarray], output_movie: str, fps: int = 30)
             # the ffmpeg-level cause instead of masking it (ruff B904).
             raise Exception(f"Error occurred while dumping frames to video: {e}") from e
 
-    osh.info(f"Video saved successfully: {output_movie}")
+    logger.info(f"Video saved successfully: {output_movie}")
 
 
 def to_editing_intermediate(input_video: str, output_video: str, *, gop: int = 1) -> None:
@@ -2012,7 +2015,7 @@ def to_editing_intermediate(input_video: str, output_video: str, *, gop: int = 1
         acodec="pcm_s16le",  # uncompressed: every sample is independently cuttable, like gop=1
     ).run(overwrite_output=True, quiet=quiet)
     assert is_valid_video_file(output_video), f"Failed to write intermediate:\n\t{output_video}"
-    osh.info(f"Editing intermediate written: {output_video}")
+    logger.info(f"Editing intermediate written: {output_video}")
 
 
 def extract_video_chunk(
@@ -2070,7 +2073,7 @@ def extract_video_chunk(
                 f"Video could not be cropped (original: {input_video}, "
                 f"start: {sample_start}, end: {sample_end}, duration: {duration})"
             )
-        osh.info(f"Video chunk extracted (stream copy): {output_video}")
+        logger.info(f"Video chunk extracted (stream copy): {output_video}")
         return
 
     _, _, input_ext = osh.folder_name_ext(input_video)
@@ -2108,7 +2111,7 @@ def extract_video_chunk(
             osh.copyfile(temp_output, output_video)  # Copy to final output if MP4
 
     if is_valid_video_file(output_video):
-        osh.info(f"Video chunk extracted successfully:\n\t{output_video}")
+        logger.info(f"Video chunk extracted successfully:\n\t{output_video}")
     else:
         raise RuntimeError(
             f"Video could not be cropped (original: {input_video}, "
@@ -2230,7 +2233,7 @@ def compress_video(
     'meeting-compressed.mp4'
     """
     _refuse_output_over_input(output_video, [input_video])
-    osh.info(f"Compressing video file (target {target_size_mb} MB):\n\t{input_video}")
+    logger.info(f"Compressing video file (target {target_size_mb} MB):\n\t{input_video}")
     assert is_valid_video_file(input_video), f"Input video file not okay:\n\t{input_video}"
 
     quiet = osh.verbosity() <= 0
@@ -2247,7 +2250,7 @@ def compress_video(
     _refuse_output_over_input(output_video, [input_video])
 
     if not overwrite and osh.file_exists(output_video):
-        osh.info(f"Compressed video already exists, skipping:\n\t{output_video}")
+        logger.info(f"Compressed video already exists, skipping:\n\t{output_video}")
         return output_video
 
     if vcodec == "copy":
@@ -2259,7 +2262,7 @@ def compress_video(
             output_video, **{"c": "copy", "movflags": "+faststart"}
         ).run(overwrite_output=True, quiet=osh.verbosity() <= 0)
         assert is_valid_video_file(output_video), f"Failed to remux video file:\n\t{output_video}"
-        osh.info(f"Video file remuxed (no re-encode):\n\t{output_video}")
+        logger.info(f"Video file remuxed (no re-encode):\n\t{output_video}")
         return output_video
 
     duration = video_duration(input_video)
@@ -2276,7 +2279,7 @@ def compress_video(
         # embedding this video (the original motivating caller) would lose everything
         # generated up to this point over a video-compression nicety. Clamp to the floor
         # instead and accept the output runs over target_size_mb.
-        osh.warning(
+        logger.warning(
             f"compress_video: target {target_size_mb} MB over {osh.time2str(duration)} would "
             f"need {video_kbps} kbps for video — below the {min_video_bitrate_kbps} kbps floor. "
             f"Using the floor instead; the output will exceed {target_size_mb} MB."
@@ -2317,7 +2320,7 @@ def compress_video(
             # this file instead of losing the report video. The recursive call re-enters this
             # function with vcodec="libx265", which takes the software branch further down —
             # that branch holds its own _ffmpeg_serialize() around both encode passes.
-            osh.warning(
+            logger.warning(
                 "compress_video: hardware encode (hevc_videotoolbox) failed, retrying on libx265"
             )
             # ffmpeg creates/truncates output_video as part of muxer setup before the
@@ -2339,7 +2342,9 @@ def compress_video(
         assert is_valid_video_file(output_video), (
             f"Failed to compress video file:\n\t{output_video}"
         )
-        osh.info(f"Video file compressed successfully (hardware, single-pass):\n\t{output_video}")
+        logger.info(
+            f"Video file compressed successfully (hardware, single-pass):\n\t{output_video}"
+        )
         return output_video
 
     # Real ffmpeg CLI flags only: ffmpeg-python's kwargs pass straight through to
@@ -2382,7 +2387,7 @@ def compress_video(
             )
 
     assert is_valid_video_file(output_video), f"Failed to compress video file:\n\t{output_video}"
-    osh.info(f"Video file compressed successfully:\n\t{output_video}")
+    logger.info(f"Video file compressed successfully:\n\t{output_video}")
     return output_video
 
 
@@ -2766,7 +2771,7 @@ def _shrink_encode(
             _run({"hwaccel": "videotoolbox", "hwaccel_output_format": "videotoolbox_vld"}, {})
             return
         except ffmpeg.Error:
-            osh.info("shrink_video: hardware decode refused, retrying with a software decode")
+            logger.info("shrink_video: hardware decode refused, retrying with a software decode")
             osh.remove_files([output_video])
             _run({}, {"pix_fmt": "nv12"})
             return
@@ -2893,7 +2898,7 @@ def shrink_video(
     if info["vcodec"] in _SHRINK_MODERN_CODECS:
         return {**report, "decision": "kept", "reason": f"already {info['vcodec']}"}
 
-    osh.info(f"Shrinking video file ({vcodec}, VMAF >= {min_vmaf}):\n\t{input_video}")
+    logger.info(f"Shrinking video file ({vcodec}, VMAF >= {min_vmaf}):\n\t{input_video}")
     spec = _SHRINK_ENCODERS[vcodec]
     better, step = spec["better"], spec["step"]
     value = _shrink_start(vcodec, quality, min(info["width"], info["height"]))
@@ -2951,11 +2956,13 @@ def shrink_video(
                 break  # the smaller try failed: keep the one that passed
             value, direction = value + better * step, +1
         if kept is None:
-            osh.info(f"shrink_video kept the original ({last.get('reason')}):\n\t{input_video}")
+            logger.info(f"shrink_video kept the original ({last.get('reason')}):\n\t{input_video}")
             return {**report, "decision": "kept", **last}
         os.makedirs(osh.folder_name_ext(osh.relative2absolute_path(output_video))[0], exist_ok=True)
         shutil.move(best_path, output_video)
-    osh.info(f"Video file shrunk to {kept['ratio']:.0%} at VMAF {kept['vmaf']}:\n\t{output_video}")
+    logger.info(
+        f"Video file shrunk to {kept['ratio']:.0%} at VMAF {kept['vmaf']}:\n\t{output_video}"
+    )
     return {**report, "decision": "shrunk", "output": output_video, **kept}
 
 
@@ -3099,7 +3106,7 @@ def concat_videos(
 
     Parameters
     ----------
-    input_videos : List[str]
+    input_videos : list[str]
         Ordered list of input video paths.
     output_video : str
         Path to the output video file (.mp4 recommended).

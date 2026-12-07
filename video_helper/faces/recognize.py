@@ -15,11 +15,14 @@ source and there is no second alignment implementation to keep in sync.
 
 from __future__ import annotations
 
+import logging
+
 import numpy as np
-import os_helper as osh
 
 from .detect import Face
 from .models import ensure_model
+
+logger = logging.getLogger(__name__)
 
 # SFace embedding dimensionality (fixed by the model).
 SFACE_DIM = 128
@@ -51,7 +54,7 @@ class FaceRecognizer:
 
         path = ensure_model("sface")
         if path is None:
-            osh.warning("faces.recognize: SFace weights unavailable — recognition disabled")
+            logger.warning("faces.recognize: SFace weights unavailable — recognition disabled")
             return False
         self._rec = cv2.FaceRecognizerSF.create(path, "")
         return True
@@ -73,7 +76,7 @@ class FaceRecognizer:
                 return None
             return l2(vec)
         except Exception as exc:  # noqa: BLE001 — one bad crop must not sink the track
-            osh.warning(f"faces.recognize: embed failed ({exc})")
+            logger.warning(f"faces.recognize: embed failed ({exc})")
             return None
 
     def embed_track(

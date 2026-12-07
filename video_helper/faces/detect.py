@@ -13,12 +13,14 @@ raw detector row is carried through on each :class:`Face` for downstream reuse
 
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass
 
 import numpy as np
-import os_helper as osh
 
 from .models import ensure_model
+
+logger = logging.getLogger(__name__)
 
 # Landmark row order emitted by YuNet, after the (x, y, w, h) box.
 _LANDMARK_NAMES = ("right_eye", "left_eye", "nose", "mouth_right", "mouth_left")
@@ -68,7 +70,7 @@ class FaceDetector:
 
         path = ensure_model("yunet")
         if path is None:
-            osh.warning("faces.detect: YuNet weights unavailable — detection disabled")
+            logger.warning("faces.detect: YuNet weights unavailable — detection disabled")
             return False
         # input_size is a placeholder; reset per frame in detect().
         self._det = cv2.FaceDetectorYN.create(path, "", (320, 320), self.score_threshold, 0.3, 5000)

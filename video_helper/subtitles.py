@@ -55,11 +55,14 @@ Author
 
 from __future__ import annotations
 
+import logging
 import re
 from dataclasses import dataclass, replace
 from pathlib import Path
 
 import os_helper as osh
+
+logger = logging.getLogger(__name__)
 
 #: ``HH:MM:SS.mmm --> HH:MM:SS.mmm``, with the hour optional and either
 #: decimal separator, so one expression reads WebVTT and SubRip alike.
@@ -396,7 +399,7 @@ def write(
         if str(target.parent) not in ("", "."):
             target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(document, encoding="utf-8")
-        osh.info(f"Subtitles saved: {target}")
+        logger.info(f"Subtitles saved: {target}")
     return document
 
 
@@ -452,7 +455,7 @@ def vtt2srt(vtt_file_path: str, srt_file_path: str | None = None) -> str:
 
     cues = parse(Path(vtt_file_path).read_text(encoding="utf-8"))
     Path(destination).write_text(write_srt(cues), encoding="utf-8")
-    osh.info(f"SubRip saved: {destination} ({len(cues)} cues)")
+    logger.info(f"SubRip saved: {destination} ({len(cues)} cues)")
     return destination
 
 

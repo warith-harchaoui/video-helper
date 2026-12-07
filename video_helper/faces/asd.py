@@ -22,14 +22,16 @@ heavy step runs on a fraction of the footage.
 
 from __future__ import annotations
 
+import logging
 import os
 
 import numpy as np
-import os_helper as osh
 
 from .align import mouth_openness, mouth_roi
 from .models import ensure_model
 from .track import FaceTrack
+
+logger = logging.getLogger(__name__)
 
 
 def _audio_activity(audio_16k: np.ndarray) -> float:
@@ -137,11 +139,11 @@ class LightASD(ASDEngine):
         if want == "cuda":
             if torch.cuda.is_available():
                 return torch.device("cuda")
-            osh.warning("faces.asd: NH_ASD_DEVICE=cuda but CUDA is unavailable — auto-selecting")
+            logger.warning("faces.asd: NH_ASD_DEVICE=cuda but CUDA is unavailable — auto-selecting")
         if want == "mps":
             if torch.backends.mps.is_available():
                 return torch.device("mps")
-            osh.warning("faces.asd: NH_ASD_DEVICE=mps but MPS is unavailable — auto-selecting")
+            logger.warning("faces.asd: NH_ASD_DEVICE=mps but MPS is unavailable — auto-selecting")
         # Auto: prefer a discrete NVIDIA GPU, then Apple-Silicon MPS, then CPU.
         if torch.cuda.is_available():
             return torch.device("cuda")
@@ -183,9 +185,9 @@ class LightASD(ASDEngine):
                 os.environ.setdefault("PYTORCH_ENABLE_MPS_FALLBACK", "1")
             net.to(self._device)
             self._net = net
-            osh.info(f"faces.asd: Light-ASD on {self._device.type}")
+            logger.info(f"faces.asd: Light-ASD on {self._device.type}")
         except Exception as exc:  # noqa: BLE001 — missing torch / bad weights → proxy
-            osh.warning(f"faces.asd: Light-ASD torch load failed ({exc}) — using proxy")
+            logger.warning(f"faces.asd: Light-ASD torch load failed ({exc}) — using proxy")
             self._net = None
         return self._net is not None
 
@@ -246,7 +248,7 @@ class LightASD(ASDEngine):
                 # A device (e.g. MPS) hiccup: demote the whole engine to CPU once and retry, so
                 # one unsupported op never silently zeroes every score.
                 if self._device is not None and self._device.type != "cpu":
-                    osh.warning(f"faces.asd: {self._device.type} forward failed ({exc}) — CPU")
+                    logger.warning(f"faces.asd: {self._device.type} forward failed ({exc}) — CPU")
                     self._device = torch.device("cpu")
                     self._net.to(self._device)
                     try:
@@ -254,7 +256,7 @@ class LightASD(ASDEngine):
                         continue
                     except Exception as exc2:  # noqa: BLE001
                         exc = exc2
-                osh.warning(f"faces.asd: Light-ASD forward failed ({exc})")
+                logger.warning(f"faces.asd: Light-ASD forward failed ({exc})")
                 scores[tr.track_id] = 0.0
         return scores
 
@@ -286,9 +288,9 @@ def get_engine(name: str = "auto") -> ASDEngine:
     if name in ("auto", "light-asd"):
         light = LightASD()
         if light.available():
-            osh.info("faces.asd: using Light-ASD")
+            logger.info("faces.asd: using Light-ASD")
             return light
-        osh.info("faces.asd: Light-ASD unavailable — using lip-motion proxy")
+        logger.info("faces.asd: Light-ASD unavailable — using lip-motion proxy")
         return LipMotionASD()
-    osh.warning(f"faces.asd: unknown engine {name!r} — using lip-motion proxy")
+    logger.warning(f"faces.asd: unknown engine {name!r} — using lip-motion proxy")
     return LipMotionASD()

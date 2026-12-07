@@ -28,6 +28,7 @@ the video again).
 
 from __future__ import annotations
 
+import logging
 import os
 from dataclasses import dataclass, field
 
@@ -39,6 +40,8 @@ from .detect import Face, FaceDetector
 from .digest import DigestSegment, build_asd_digest, source_to_digest_window
 from .recognize import FaceRecognizer
 from .track import track_faces
+
+logger = logging.getLogger(__name__)
 
 _SR = 16000  # audio sample rate the harness expects for slicing
 
@@ -130,7 +133,7 @@ def _detect_shots(video_path: str, *, frame_skip: int = 2) -> list[tuple[float, 
         if scenes:
             return [(s.seconds, e.seconds) for s, e in scenes]
     except Exception as exc:  # noqa: BLE001 — scenedetect optional / decode hiccup
-        osh.warning(f"faces.sampling: shot detection unavailable ({exc}) — one shot")
+        logger.warning(f"faces.sampling: shot detection unavailable ({exc}) — one shot")
     return [(0.0, 0.0)]  # sentinel single shot; end filled by caller
 
 
@@ -158,7 +161,7 @@ def _census(
             if detector.detect(frame):
                 regions.append((max(0.0, t - period / 2), t + period / 2))
     except Exception as exc:  # noqa: BLE001
-        osh.warning(f"faces.sampling: census failed ({exc}) — assuming faces present")
+        logger.warning(f"faces.sampling: census failed ({exc}) — assuming faces present")
         return [(0.0, duration)]
     return _merge_spans(regions)
 
@@ -314,13 +317,13 @@ def active_speaker_map(
         shots = [(0.0, max(duration, 1e9))]
     face_regions = _census(video_path, detector, period=census_period, duration=duration)
     if not face_regions:
-        osh.warning("faces.sampling: no faces found in census — no face anchoring possible")
+        logger.warning("faces.sampling: no faces found in census — no face anchoring possible")
         return []
 
     candidates = _candidate_windows(speaker_turns, face_regions, shots, clip_len=clip_len)
     speakers = sorted(candidates.keys())
     if not speakers:
-        osh.info("faces.sampling: no speaker/face co-occurrence windows — nothing to do")
+        logger.info("faces.sampling: no speaker/face co-occurrence windows — nothing to do")
         return []
 
     with osh.temporary_folder(prefix="asd-digest") as tmp_dir:
@@ -352,7 +355,7 @@ def active_speaker_map(
                     merge_gap=12.0,
                 )
             except Exception as exc:  # noqa: BLE001 — never let the optimisation break ASD
-                osh.warning(
+                logger.warning(
                     f"faces.sampling: digest build failed ({exc}) — reading the original directly"
                 )
                 digest_segments = None
@@ -394,7 +397,7 @@ def active_speaker_map(
                     )
                 ]
             except Exception as exc:  # noqa: BLE001
-                osh.warning(f"faces.sampling: decode window [{w0:.1f},{w1:.1f}] failed ({exc})")
+                logger.warning(f"faces.sampling: decode window [{w0:.1f},{w1:.1f}] failed ({exc})")
                 return
             if not frames:
                 return
@@ -521,7 +524,7 @@ def active_speaker_map(
                     if stalls[spk] >= 2:  # no progress on two consecutive rescue rounds → give up
                         gave_up.add(spk)
         if spent > rescue_start:
-            osh.info(
+            logger.info(
                 f"faces.sampling: last-chance rescue used {spent - rescue_start} extra ASD windows; "
                 f"{sum(1 for s in speakers if not certain[s])} cluster(s) still uncertain (voice anchors)"
             )
@@ -532,7 +535,7 @@ def active_speaker_map(
         for spk in speakers:
             fid = assignment.get(spk)
             if fid is None or W[spk].get(fid, 0.0) <= 0:
-                osh.info(f"faces.sampling: speaker {spk} left face-less (voice will anchor)")
+                logger.info(f"faces.sampling: speaker {spk} left face-less (voice will anchor)")
                 continue
             votes = W[spk]
             top = votes[fid]
@@ -540,7 +543,7 @@ def active_speaker_map(
             margin = (top - second) / (top + 1e-9)
             cov = min(1.0, covered[spk].get(fid, 0.0) / (sampled[spk] + 1e-9))
             if cov < coverage_floor:
-                osh.info(
+                logger.info(
                     f"faces.sampling: speaker {spk} coverage {cov:.2f} < floor — face not trusted"
                 )
                 continue
@@ -550,7 +553,7 @@ def active_speaker_map(
                     speaker=spk, face_id=fid, coverage=float(cov), margin=float(margin), crops=crops
                 )
             )
-        osh.info(
+        logger.info(
             f"faces.sampling: {len(results)}/{len(speakers)} clusters face-anchored "
             f"in {spent} ASD windows ({round_no} rounds)"
         )

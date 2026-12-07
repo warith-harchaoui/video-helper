@@ -78,6 +78,7 @@ later runs against the digest is an orthogonal choice.
 
 from __future__ import annotations
 
+import logging
 import os
 import tempfile
 from dataclasses import dataclass
@@ -93,6 +94,8 @@ from ..main import (
     video_dimensions,
     video_duration,
 )
+
+logger = logging.getLogger(__name__)
 
 __all__ = ["DigestSegment", "build_asd_digest"]
 
@@ -381,7 +384,7 @@ def build_asd_digest(
 
     manifest_path = f"{output_video}.manifest.json"
     _write_manifest(segments, manifest_path)
-    osh.info(
+    logger.info(
         f"faces.digest: built {output_video} from {len(segments)} window(s) "
         f"({sum(s.digest_end - s.digest_start for s in segments):.1f}s digest "
         f"from a {duration:.1f}s source) — manifest at {manifest_path}"

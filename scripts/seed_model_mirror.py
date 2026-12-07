@@ -31,12 +31,15 @@ output folder before uploading.
 from __future__ import annotations
 
 import hashlib
+import logging
 import os
 
 import click
 import os_helper as osh
 
 from video_helper.faces.models import REGISTRY
+
+logger = logging.getLogger(__name__)
 
 # HuggingFace-free upstreams, per model. Extend as needed; keep GitHub/first-party.
 UPSTREAMS: dict[str, str] = {
@@ -90,25 +93,25 @@ def main(out: str, allow_hf: bool) -> None:
     for name, spec in REGISTRY.items():
         url = UPSTREAMS.get(name)
         if not url:
-            osh.warning(
+            logger.warning(
                 f"{name}: no permissive upstream configured — export/drop "
                 f"'{spec.filename}' into {out} manually before uploading."
             )
             continue
         if "huggingface.co" in url and not allow_hf:
-            osh.warning(
+            logger.warning(
                 f"{name}: upstream is HuggingFace; re-run with --allow-hf to fetch it once."
             )
             continue
         dest = osh.join(out, spec.filename)
-        osh.info(f"{name}: fetching {url}")
+        logger.info(f"{name}: fetching {url}")
         osh.download_file(url, dest, check_url=False)
         digests[name] = _sha256(dest)
 
-    osh.info("Seeded mirror. SHA-256 digests (paste into faces/models.py to pin integrity):")
+    logger.info("Seeded mirror. SHA-256 digests (paste into faces/models.py to pin integrity):")
     for name, digest in digests.items():
-        osh.info(f'  {name}: sha256="{digest}"')
-    osh.info(f"Upload the contents of {os.path.abspath(out)} to your model base URL.")
+        logger.info(f'  {name}: sha256="{digest}"')
+    logger.info(f"Upload the contents of {os.path.abspath(out)} to your model base URL.")
 
 
 if __name__ == "__main__":

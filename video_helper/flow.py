@@ -54,6 +54,7 @@ Warith Harchaoui, Ph.D. — https://linkedin.com/in/warith-harchaoui/
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Iterator
 from typing import Literal
 
@@ -62,6 +63,8 @@ import numpy as np
 import os_helper as osh
 
 from .main import dump_frames, extract_frames, is_valid_video_file, video_dimensions
+
+logger = logging.getLogger(__name__)
 
 
 def _have_torchvision() -> bool:
@@ -821,7 +824,7 @@ def extract_optical_flow(
     >>> extract_optical_flow("clip.mp4", "clip-flow.npy", method="dis")
     'clip-flow.npy'
     """
-    osh.info(f"Extracting optical flow ({method}) from video file:\n\t{input_video}")
+    logger.info(f"Extracting optical flow ({method}) from video file:\n\t{input_video}")
     assert is_valid_video_file(input_video), f"Input video file not okay:\n\t{input_video}"
 
     fi, bi, _ = osh.folder_name_ext(input_video)
@@ -830,7 +833,7 @@ def extract_optical_flow(
     _, _, output_ext = osh.folder_name_ext(output_path)
 
     if not overwrite and osh.file_exists(output_path):
-        osh.info(f"Optical flow output already exists, skipping:\n\t{output_path}")
+        logger.info(f"Optical flow output already exists, skipping:\n\t{output_path}")
         return output_path
 
     frames = extract_frames(
@@ -871,5 +874,5 @@ def extract_optical_flow(
         )
         dump_frames(viz_frames, output_path, fps=round(resolved_fps))
 
-    osh.info(f"Optical flow written:\n\t{output_path}")
+    logger.info(f"Optical flow written:\n\t{output_path}")
     return output_path
