@@ -1,6 +1,6 @@
 """Smoke test for the MCP surface (`video_helper.mcp`).
 
-Gated on the ``mcp`` extra (FastAPI + fastapi-mcp). Importing `video_helper.mcp`
+Gated on the ``mcp`` extra (FastAPI + fastmcp). Importing `video_helper.mcp`
 mounts an MCP endpoint onto the FastAPI app; we check the endpoint is wired
 and that the HTTP API keeps serving alongside it. Skips cleanly when the
 extra isn't installed, so the default suite is unaffected.
@@ -11,7 +11,7 @@ from __future__ import annotations
 import pytest
 
 pytest.importorskip("fastapi")
-pytest.importorskip("fastapi_mcp")
+pytest.importorskip("fastmcp")
 starlette_testclient = pytest.importorskip("starlette.testclient")
 
 from video_helper import mcp as mcp_module  # noqa: E402  (import mounts MCP on the app)
@@ -32,6 +32,6 @@ def test_api_still_served_next_to_mcp() -> None:
 
 
 def test_extract_flow_route_is_published_as_mcp_tool() -> None:
-    """`/extract-flow` is on the shared app, so fastapi-mcp auto-publishes it too."""
+    """`/extract-flow` is on the shared app, so fastmcp auto-publishes it too."""
     paths = {r.path for r in mcp_module.app.routes if hasattr(r, "path")}
     assert "/extract-flow" in paths
