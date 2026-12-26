@@ -251,7 +251,7 @@ the test suite fails if a capability stops being named.
 
 | Variable | Default | Effect |
 | --- | --- | --- |
-| `VIDEO_HELPER_HOST` / `VIDEO_HELPER_PORT` | `127.0.0.1` / `8000` | Where `video-helper-mcp` binds. |
+| `VIDEO_HELPER_HOST` / `VIDEO_HELPER_PORT` | `127.0.0.1` / `8002` | Where `video-helper-mcp` binds. |
 | `VIDEO_HELPER_MAX_THREADS` | `4` | ffmpeg's `-threads` on the heavy encodes, so several conversions at once do not oversubscribe the cores. |
 | `VIDEO_HELPER_FFMPEG_LOCK` | `video_helper_ffmpeg_encode.lock` in the OS temporary directory (`tempfile.gettempdir()`) | File lock that serializes heavy encodes across processes. Every process on the machine must use the same path. |
 | `VIDEO_HELPER_RW_TIMEOUT` | `60` (seconds) | How long an ffmpeg socket read may stall on a URL before giving up; `0` turns the timeout off. |

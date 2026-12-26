@@ -254,7 +254,7 @@ nommée.
 
 | Variable | Défaut | Effet |
 | --- | --- | --- |
-| `VIDEO_HELPER_HOST` / `VIDEO_HELPER_PORT` | `127.0.0.1` / `8000` | Adresse d'écoute de `video-helper-mcp`. |
+| `VIDEO_HELPER_HOST` / `VIDEO_HELPER_PORT` | `127.0.0.1` / `8002` | Adresse d'écoute de `video-helper-mcp`. |
 | `VIDEO_HELPER_MAX_THREADS` | `4` | `-threads` de ffmpeg sur les encodages lourds, pour que plusieurs conversions simultanées ne saturent pas les cœurs. |
 | `VIDEO_HELPER_FFMPEG_LOCK` | `video_helper_ffmpeg_encode.lock` dans le dossier temporaire du système (`tempfile.gettempdir()`) | Verrou de fichier qui sérialise les encodages lourds entre processus. Tous les processus de la machine doivent utiliser le même chemin. |
 | `VIDEO_HELPER_RW_TIMEOUT` | `60` (secondes) | Durée pendant laquelle une lecture réseau de ffmpeg peut rester bloquée sur une URL avant d'abandonner ; `0` désactive la limite. |
