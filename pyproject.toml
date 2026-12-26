@@ -27,7 +27,7 @@ classifiers = [
     "Topic :: Multimedia :: Video :: Conversion",
 ]
 dependencies = [
-    "os-helper>=2.6.0,<5",
+    "os-helper>=4.3.0,<5",
     # The command line is the package's only CLI, so click is not optional.
     "click>=8.1,<9",
     "opencv-python>=4.10.0.84,<5",
