@@ -25,6 +25,8 @@ Warith Harchaoui, Ph.D. — https://linkedin.com/in/warith-harchaoui/
 
 from __future__ import annotations
 
+import os
+import sys
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Any
@@ -32,9 +34,12 @@ from typing import Any
 try:
     from fastmcp import FastMCP
 except ImportError as exc:  # pragma: no cover - exercised only without the extra
-    raise ImportError(
-        'The MCP surface needs the [mcp] extra: pip install "video-helper[mcp]"'
-    ) from exc
+    _msg = 'The MCP surface needs the [mcp] extra: pip install "video-helper[mcp]"'
+    # Run as the console script, a traceback would bury this one useful line;
+    # a library import keeps the ImportError its callers catch.
+    if os.path.basename(sys.argv[0]).startswith("video-helper-mcp"):
+        raise SystemExit(_msg) from None
+    raise ImportError(_msg) from exc
 
 # Reuse the exact same FastAPI app: MCP is a thin wrapper on top, no new routes.
 from video_helper.api import app
