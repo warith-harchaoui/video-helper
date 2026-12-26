@@ -60,9 +60,12 @@ Warith Harchaoui, Ph.D. — https://linkedin.com/in/warith-harchaoui/
 
 from __future__ import annotations
 
+import functools
 import json
 import os
 import sys
+from collections.abc import Callable
+from typing import Any, TypeVar
 
 import click
 import os_helper as osh
@@ -88,6 +91,56 @@ from . import (
     video_duration,
     vtt2srt,
 )
+
+# ---------------------------------------------------------------------------
+# The input, positional or ``--input``
+#
+# ffmpeg and every Unix tool take the file positionally, so ``video-helper
+# dimensions clip.mp4`` is what a newcomer types first. ``--input`` stays, so no
+# script written against the earlier spelling breaks.
+# ---------------------------------------------------------------------------
+
+F = TypeVar("F", bound=Callable[..., Any])
+
+
+def _input_file(
+    help_: str | None = None, path_type: click.ParamType | None = None
+) -> Callable[[F], F]:
+    """Take a command's input as ``INPUT`` or as ``--input``, never both.
+
+    Parameters
+    ----------
+    help_ : str or None
+        Help text of the ``--input`` option.
+    path_type : click.ParamType or None
+        Type of both spellings; ``None`` accepts any string (a path or a URL).
+
+    Returns
+    -------
+    Callable
+        A decorator that adds both spellings and hands the command one
+        ``input_`` argument.
+    """
+
+    def decorate(func: F) -> F:
+        @functools.wraps(func)
+        def wrapper(*args: Any, input_pos: str | None, input_opt: str | None, **kwargs: Any) -> Any:
+            if input_pos and input_opt:
+                raise click.UsageError("Give the input once: either INPUT or --input.")
+            if not (input_pos or input_opt):
+                raise click.UsageError("Missing the input file: pass it as INPUT or --input.")
+            return func(*args, input_=input_pos or input_opt, **kwargs)
+
+        wrapper = click.option("--input", "input_opt", default=None, type=path_type, help=help_)(
+            wrapper
+        )
+        wrapper = click.argument("input_pos", metavar="INPUT", required=False, type=path_type)(
+            wrapper
+        )
+        return wrapper  # type: ignore[return-value]
+
+    return decorate
+
 
 # ---------------------------------------------------------------------------
 # Top-level group
@@ -120,7 +173,7 @@ def cli() -> None:
 
 
 @cli.command()
-@click.option("--input", "input_", required=True, help="Path or HTTP(S) URL to a video.")
+@_input_file("Path or HTTP(S) URL to a video.")
 def validate(input_: str) -> None:
     """Probe a video file / URL for validity (boolean)."""
     ok = is_valid_video_file(input_)
@@ -150,7 +203,7 @@ def _parse_headers(pairs: tuple[str, ...]) -> dict | None:
 
 
 @cli.command()
-@click.option("--input", "input_", required=True, help="Path or HTTP(S) URL to a video.")
+@_input_file("Path or HTTP(S) URL to a video.")
 @click.option(
     "--header",
     multiple=True,
@@ -168,7 +221,7 @@ def dimensions(input_: str, header: tuple[str, ...]) -> None:
 
 
 @cli.command()
-@click.option("--input", "input_", required=True, type=click.Path(exists=True))
+@_input_file(path_type=click.Path(exists=True))
 def duration(input_: str) -> None:
     """Print the duration of a video, in seconds."""
     click.echo(f"{video_duration(input_):.6f}")
@@ -180,7 +233,7 @@ def duration(input_: str) -> None:
 
 
 @cli.command()
-@click.option("--input", "input_", required=True, type=click.Path(exists=True))
+@_input_file(path_type=click.Path(exists=True))
 @click.option("--output", required=True, type=click.Path())
 @click.option("--frame-rate", "frame_rate", type=int, default=None)
 @click.option("--width", type=int, default=None)
@@ -214,7 +267,7 @@ def convert(
 
 
 @cli.command()
-@click.option("--input", "input_", required=True, type=click.Path(exists=True))
+@_input_file(path_type=click.Path(exists=True))
 @click.option("--start", type=float, required=True)
 @click.option("--end", type=float, required=True)
 @click.option("--output", required=True, type=click.Path())
@@ -260,7 +313,7 @@ def black(duration_: float, width: int, height: int, output: str, frame_rate: in
 
 
 @cli.command()
-@click.option("--input", "input_", required=True, type=click.Path(exists=True))
+@_input_file(path_type=click.Path(exists=True))
 @click.option("--output", default=None, type=click.Path())
 @click.option(
     "--target-size-mb",
@@ -319,7 +372,7 @@ def compress(
 
 
 @cli.command()
-@click.option("--input", "input_", required=True, type=click.Path(exists=True))
+@_input_file(path_type=click.Path(exists=True))
 @click.option("--output", default=None, type=click.Path())
 @click.option(
     "--vcodec",
@@ -493,7 +546,7 @@ def concat(
 
 
 @cli.command()
-@click.option("--input", "input_", required=True, type=click.Path(exists=True))
+@_input_file(path_type=click.Path(exists=True))
 @click.option("--image", required=True, type=click.Path(exists=True))
 @click.option("--output", required=True, type=click.Path())
 @click.option("--x", default="0", show_default=True)
@@ -518,7 +571,7 @@ def overlay(input_: str, image: str, output: str, x: str, y: str, scale_width: i
 
 
 @cli.command("extract-audio")
-@click.option("--input", "input_", required=True, type=click.Path(exists=True))
+@_input_file(path_type=click.Path(exists=True))
 @click.option("--output", required=True, type=click.Path())
 @click.option("--sample-rate", "sample_rate", type=int, default=44100, show_default=True)
 @click.option("--channels", type=int, default=2, show_default=True)
@@ -541,7 +594,7 @@ def extract_audio(input_: str, output: str, sample_rate: int, channels: int, enc
 
 
 @cli.command("mux-audio")
-@click.option("--input", "input_", required=True, type=click.Path(exists=True))
+@_input_file(path_type=click.Path(exists=True))
 @click.option("--audio", required=True, type=click.Path(exists=True))
 @click.option("--output", required=True, type=click.Path())
 @click.option("--audio-codec", "audio_codec", default="aac", show_default=True)
@@ -573,7 +626,7 @@ def mux_audio(
 
 
 @cli.command("burn-subs")
-@click.option("--input", "input_", required=True, type=click.Path(exists=True))
+@_input_file(path_type=click.Path(exists=True))
 @click.option("--subs", required=True, type=click.Path(exists=True))
 @click.option("--output", required=True, type=click.Path())
 @click.option("--force-style", "force_style", default=None, help="ASS-style override.")
@@ -594,7 +647,7 @@ def burn_subs(input_: str, subs: str, output: str, force_style: str | None) -> N
 
 
 @cli.command("srt2vtt")
-@click.option("--input", "input_", required=True, type=click.Path(exists=True))
+@_input_file(path_type=click.Path(exists=True))
 @click.option(
     "--output", type=click.Path(), default=None, help="Output .vtt (default: sibling of input)."
 )
@@ -617,7 +670,7 @@ def srt2vtt_cmd(input_: str, output: str | None, css: str | None) -> None:
 
 
 @cli.command("vtt2srt")
-@click.option("--input", "input_", required=True, type=click.Path(exists=True))
+@_input_file(path_type=click.Path(exists=True))
 @click.option(
     "--output", type=click.Path(), default=None, help="Output .srt (default: sibling of input)."
 )
@@ -658,7 +711,7 @@ def split_sentences_cmd(text: str | None) -> None:
 
 
 @cli.command("extract-frames")
-@click.option("--input", "input_", required=True)
+@_input_file()
 @click.option("--output-dir", "output_dir", required=True, type=click.Path())
 @click.option("--frame-step", "frame_step", type=int, default=1, show_default=True)
 @click.option("--frame-interval", "frame_interval", type=float, default=None)
@@ -724,7 +777,7 @@ def extract_frames_cmd(
 
 
 @cli.command("extract-flow")
-@click.option("--input", "input_", required=True)
+@_input_file()
 @click.option(
     "--output",
     default=None,

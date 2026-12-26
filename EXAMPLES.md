@@ -436,7 +436,7 @@ vh.extract_optical_flow("clip.mp4", "clip-flow.npy", method="dis")
 Same operation on every other surface, matching every other function in the suite:
 
 ```bash
-video-helper extract-flow --input clip.mp4 --output clip-flow.mp4 --method dis
+video-helper extract-flow clip.mp4 --output clip-flow.mp4 --method dis
 curl -F 'file=@clip.mp4' -F 'method=dis' -o clip-flow.mp4 http://localhost:8000/extract-flow
 # MCP: auto-published as a tool from the same FastAPI route, no extra setup.
 ```
@@ -810,13 +810,13 @@ video-helper --version
 The three read-only commands print to stdout and nothing else, so they pipe:
 
 ```bash
-$ video-helper validate --input clip.mp4
+$ video-helper validate clip.mp4
 true
 
-$ video-helper duration --input clip.mp4
+$ video-helper duration clip.mp4
 12.333333
 
-$ video-helper dimensions --input clip.mp4
+$ video-helper dimensions clip.mp4
 {
   "width": 1920,
   "height": 1080,
@@ -840,9 +840,9 @@ video-helper image-loop --image title.png --duration 2 --output title.mp4 \
                        --width 1280 --height 720
 video-helper overlay   --input clip.mp4 --image cursor.png --output overlaid.mp4 \
                        --x 100 --y 200 --scale-width 24
-video-helper extract-audio --input clip.mp4 --output track.wav
-video-helper mux-audio --input title.mp4 --audio track.wav --output narrated.mp4 --shortest
-video-helper burn-subs --input clip.mp4 --subs subs.srt --output captioned.mp4
+video-helper extract-audio clip.mp4 --output track.wav
+video-helper mux-audio title.mp4 --audio track.wav --output narrated.mp4 --shortest
+video-helper burn-subs clip.mp4 --subs subs.srt --output captioned.mp4
 video-helper srt2vtt   --input subs.srt --output subs.vtt --css subs.css
 video-helper vtt2srt   --input subs.vtt --output subs.srt
 ```
@@ -865,7 +865,7 @@ Error: No such option '--input'. (Did you mean one of: '--inputs', '--output'?)
 JSON, so the next step in a shell pipeline can read it with `jq`:
 
 ```bash
-$ video-helper extract-frames --input clip.mp4 --output-dir frames \
+$ video-helper extract-frames clip.mp4 --output-dir frames \
       --frame-interval 2 --start 0 --end 6
 {
   "frames": [
@@ -883,7 +883,7 @@ the kind, `.npy` for the raw `(T, H, W, 2)` array and anything else for the HSV
 visualization video.
 
 ```bash
-video-helper extract-flow --input clip.mp4 --output flow.npy --method dis \
+video-helper extract-flow clip.mp4 --output flow.npy --method dis \
       --start 0 --end 1 --output-width 160 --output-height 90
 # flow.npy
 ```

@@ -102,9 +102,15 @@ pip install -e ".[api]"
 
 For the full catalog of recipes, see [📋 EXAMPLES.md](https://github.com/warith-harchaoui/video-helper/blob/main/EXAMPLES.md).
 
-Here’s an example of how to use Video Helper to load, convert, and extract frames from a video file:
+Here’s an example of how to use Video Helper to load, convert, and extract frames from a video file. No sample clip ships with the package: ffmpeg, which Video Helper needs anyway, makes a ten-second one with sound.
+
+```bash
+ffmpeg -f lavfi -i testsrc=duration=10:size=1920x1080:rate=30 -f lavfi -i sine=duration=10 \
+  -shortest -pix_fmt yuv420p example.mp4
+```
 
 ```python
+import os_helper as osh
 import video_helper as vh
 
 # Check if the video file is valid
@@ -116,7 +122,9 @@ details = vh.video_dimensions(video_file)
 print(details)
 # {'width': 1920, 'height': 1080, 'duration': 10.0, 'frame_rate': 30.0, 'has_sound': True}
 
-# Convert the video file to a different format
+# Convert the video file to a different format. No writer creates its
+# destination folder, so os-helper makes it first.
+osh.make_directory("video_tests")
 output_video = "video_tests/example_converted.mp4"
 vh.video_converter(video_file, output_video, frame_rate=30, width=640, without_sound=True)
 
@@ -155,7 +163,15 @@ for frame in vh.extract_frames(
 
 Another example is about subtitles
 
-Convert SRT subtitles to WebVTT with color preservation:
+Convert SRT subtitles to WebVTT with color preservation, starting from a one-cue file:
+
+```bash
+cat > subtitles.srt <<'SRT'
+1
+00:00:00,000 --> 00:00:02,500
+<font color="#ffcc00">Hello</font>, world.
+SRT
+```
 
 ```python
 import video_helper as vh

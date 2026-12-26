@@ -326,3 +326,55 @@ def test_cli_prints_clean_error_on_library_exception(tmp_path, monkeypatch, caps
     captured = capsys.readouterr()
     assert captured.err.startswith("Error: ")
     assert "Traceback (most recent call last)" not in captured.err
+
+
+def _one_input_commands() -> list[str]:
+    from video_helper.cli import cli
+
+    return sorted(
+        name
+        for name, command in cli.commands.items()
+        if any(p.name == "input_pos" for p in command.params)
+    )
+
+
+def test_every_single_input_command_takes_the_file_positionally():
+    """The DX review of 2026-12-21 typed ``video-helper dimensions clip.mp4``
+    and got "Missing option '--input'"."""
+    from click.testing import CliRunner
+
+    from video_helper.cli import cli
+
+    names = _one_input_commands()
+    assert len(names) >= 15, names
+    for name in names:
+        result = CliRunner().invoke(cli, [name, "--help"])
+        assert result.exit_code == 0, (name, result.output)
+        assert f"{name} [OPTIONS] INPUT" in result.output, name
+
+
+@pytest.mark.parametrize("spelling", ["positional", "option"])
+def test_duration_reads_the_same_file_under_both_spellings(monkeypatch, tmp_path, spelling):
+    from click.testing import CliRunner
+
+    from video_helper.cli import cli
+
+    path = tmp_path / "a.mp4"
+    path.write_bytes(b"")
+    monkeypatch.setattr("video_helper.cli.video_duration", lambda p: 2.0)
+    argv = [str(path)] if spelling == "positional" else ["--input", str(path)]
+    result = CliRunner().invoke(cli, ["duration", *argv])
+    assert result.exit_code == 0, result.output
+
+
+def test_input_given_twice_or_never_is_a_usage_error(tmp_path):
+    from click.testing import CliRunner
+
+    from video_helper.cli import cli
+
+    path = tmp_path / "a.mp4"
+    path.write_bytes(b"")
+    twice = CliRunner().invoke(cli, ["duration", str(path), "--input", str(path)])
+    never = CliRunner().invoke(cli, ["duration"])
+    assert twice.exit_code == never.exit_code == 2
+    assert "either INPUT or --input" in twice.output
