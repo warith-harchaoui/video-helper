@@ -139,7 +139,7 @@ app = FastAPI(
 
 @app.exception_handler(AssertionError)
 @app.exception_handler(ValueError)
-async def _client_input_error_handler(request, exc: Exception) -> JSONResponse:
+async def _client_input_error_handler(_request, exc: Exception) -> JSONResponse:
     """Map a library input-validation failure to HTTP 400.
 
     ``video_helper.main`` validates almost everything via bare ``assert``
@@ -153,7 +153,7 @@ async def _client_input_error_handler(request, exc: Exception) -> JSONResponse:
 
 
 @app.exception_handler(Exception)
-async def _upstream_error_handler(request, exc: Exception) -> JSONResponse:
+async def _upstream_error_handler(_request, exc: Exception) -> JSONResponse:
     """Map any other library exception to HTTP 502.
 
     Covers ``RuntimeError`` (e.g. a failed crop/convert/compress),
