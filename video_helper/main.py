@@ -34,6 +34,7 @@ from __future__ import annotations
 
 import contextlib
 import fcntl
+import functools
 import json
 import logging
 import os
@@ -282,6 +283,185 @@ def _refuse_output_over_input(output_path: str, inputs: list[str]) -> None:
             )
 
 
+class FfmpegError(ffmpeg.Error):
+    """An ffmpeg or ffprobe failure whose message carries ffmpeg's own reason.
+
+    ``str(ffmpeg.Error)`` is a fixed text ("see stderr output for detail"), so a
+    caller, a log line or an HTTP answer lost the reason. This subclass keeps
+    ``stdout`` and ``stderr`` as ffmpeg-python fills them, hence every
+    ``except ffmpeg.Error`` still catches it, while ``str()`` names what ffmpeg
+    was doing and ends on the last lines of its stderr.
+
+    Parameters
+    ----------
+    cmd : str
+        ``"ffmpeg"`` or ``"ffprobe"``.
+    stdout, stderr : bytes or None
+        The captured streams, as ffmpeg-python hands them over.
+    what : str
+        What the call was doing, such as ``"ffmpeg could not write out.mp4"``.
+    tail_lines : int
+        How many trailing stderr lines the message keeps.
+    """
+
+    def __init__(
+        self,
+        cmd: str,
+        stdout: bytes | None,
+        stderr: bytes | None,
+        *,
+        what: str,
+        tail_lines: int = 20,
+    ) -> None:
+        super().__init__(cmd, stdout, stderr)
+        text = (stderr or b"").decode("utf-8", errors="replace")
+        # Progress lines end in \r: keep only what follows the last one on each line.
+        lines = [ln.rsplit("\r", 1)[-1].rstrip() for ln in text.splitlines()]
+        tail = "\n".join([ln for ln in lines if ln][-tail_lines:])
+        self.args = (f"{what}:\n{tail}" if tail else f"{what} (ffmpeg wrote nothing on stderr)",)
+
+
+def _run(stream, *, overwrite_output: bool = True) -> None:
+    """Run one ffmpeg-python graph, always capturing stderr.
+
+    Every ffmpeg call of this module goes through here. On failure it raises
+    :class:`FfmpegError` with the tail of ffmpeg's stderr in the message. On
+    success, at ``osh.verbosity() >= 1``, the captured stderr goes to the log
+    at INFO, where an uncaptured run used to print it live.
+
+    Parameters
+    ----------
+    stream : ffmpeg.nodes.OutputStream
+        The graph to run.
+    overwrite_output : bool
+        Pass ``-y`` to ffmpeg.
+
+    Raises
+    ------
+    FfmpegError
+        ffmpeg exited with a non-zero status.
+    """
+    args = ffmpeg.get_args(stream)  # without -y or global flags, the output file comes last
+    target = args[-1] if args else "-"
+    # The build banner would fill the tail the message keeps.
+    stream = stream.global_args("-hide_banner")
+    what = "ffmpeg failed" if target in ("-", os.devnull) else f"ffmpeg could not write {target}"
+    try:
+        _, err = stream.run(overwrite_output=overwrite_output, capture_stderr=True)
+    except ffmpeg.Error as exc:
+        raise FfmpegError("ffmpeg", exc.stdout, exc.stderr, what=what) from exc
+    if err and osh.verbosity() >= 1:
+        logger.info(err.decode("utf-8", errors="replace"))
+
+
+def _rate(text: str | None) -> float | None:
+    """``"30000/1001"`` → 29.97; ``"0/0"``, ``"25/0"``, empty or malformed → None."""
+    if not text:
+        return None
+    num, _, den = str(text).partition("/")
+    try:
+        value = float(num) / float(den or 1)
+    except (ValueError, ZeroDivisionError):
+        return None
+    return value if value > 0 else None
+
+
+def _probe_video(video_file: str, http_headers: dict | None = None) -> dict:
+    """The one ffprobe reading behind every reader of this module.
+
+    Parameters
+    ----------
+    video_file : str
+        Local path or HTTP / HTTPS URL. A URL gets the read timeout of
+        :func:`_rw_timeout_us` and the ``http_headers``.
+    http_headers : dict[str, str], optional
+        Headers forwarded to ffprobe for a URL; ignored for a local path.
+
+    Returns
+    -------
+    dict
+        ``streams`` and ``format`` (ffprobe's raw lists), ``video`` (the first
+        video stream that is not an embedded cover picture), ``width``,
+        ``height``, ``duration`` (the stream's, else the container's, else
+        None: WebM and Matroska keep it on the container only), ``frame_rate``
+        (``r_frame_rate``, else ``avg_frame_rate``, else None when both read
+        ``0/0``), ``vcodec`` and ``has_sound``.
+
+    Raises
+    ------
+    FileNotFoundError
+        A local path that does not exist.
+    FfmpegError
+        ffprobe could not read the file; the message carries its stderr.
+    ValueError
+        No video stream, with the file named and the audio-only case told apart.
+    """
+    is_url = video_file.startswith(("http://", "https://"))
+    if not is_url:
+        osh.checkfile(video_file, msg=f"Video file not found: {video_file}")
+
+    probe_kwargs: dict = {}
+    if is_url:
+        # Bound the read before anything else: an unbounded probe of a stalled
+        # URL never returns. See _rw_timeout_us.
+        timeout_us = _rw_timeout_us()
+        if timeout_us > 0:
+            probe_kwargs["rw_timeout"] = timeout_us
+        if http_headers:
+            # ffmpeg expects a single CRLF-separated string before -i.
+            probe_kwargs["headers"] = (
+                "\r\n".join(f"{k}: {v}" for k, v in http_headers.items()) + "\r\n"
+            )
+    try:
+        probe = ffmpeg.probe(video_file, **probe_kwargs)
+    except ffmpeg.Error as exc:
+        raise FfmpegError(
+            "ffprobe", exc.stdout, exc.stderr, what=f"ffprobe could not read {video_file}"
+        ) from exc
+
+    streams = probe.get("streams") or []
+    fmt = probe.get("format") or {}
+    video = next(
+        (
+            s
+            for s in streams
+            if s.get("codec_type") == "video"
+            and not (s.get("disposition") or {}).get("attached_pic")
+        ),
+        None,
+    )
+    has_sound = any(s.get("codec_type") == "audio" for s in streams)
+    if video is None:
+        # A file with no video stream is almost always a caller reaching for
+        # the wrong half of a deliberate split -- audio belongs to
+        # audio-helper -- rather than a corrupt input. Name the other half.
+        # An embedded cover picture does not count as a video stream.
+        what = "it is audio-only" if has_sound else "it has no decodable video stream"
+        raise ValueError(
+            f"{video_file}: {what}, and video-helper requires a video stream. "
+            "For an audio file use audio_helper.get_audio_duration or "
+            "audio_helper.load_audio."
+        )
+    duration = None
+    for raw in (video.get("duration"), fmt.get("duration")):
+        try:
+            duration = float(raw)
+        except (TypeError, ValueError):
+            continue
+        break
+    return {
+        "streams": streams,
+        "format": fmt,
+        "video": video,
+        "width": int(video.get("width") or 0),
+        "height": int(video.get("height") or 0),
+        "duration": duration,
+        "frame_rate": _rate(video.get("r_frame_rate")) or _rate(video.get("avg_frame_rate")),
+        "vcodec": video.get("codec_name"),
+        "has_sound": has_sound,
+    }
+
+
 def is_valid_video_file(video_file: str) -> bool:
     """
     Check that ``video_file`` exists, has a known video extension, and contains a video stream.
@@ -318,10 +498,8 @@ def is_valid_video_file(video_file: str) -> bool:
         logger.info(f"Video file not found: {video_file}")
         return False
 
-    valid = False
     try:
-        probe = ffmpeg.probe(video_file)
-        next(s for s in probe["streams"] if s["codec_type"] == "video")
+        _probe_video(video_file)
         valid = True
     except Exception:
         valid = False
@@ -367,66 +545,39 @@ def video_dimensions(video_file: str, http_headers: dict | None = None) -> dict:
 
     Notes
     -----
-    Uses :func:`ffmpeg.probe` (a thin wrapper over ``ffprobe``) for
-    metadata extraction. ``http_headers`` are passed through ffprobe's
-    ``-headers`` flag so URL-protected streams probe correctly.
+    Reads through :func:`_probe_video`, the one ffprobe reading of the
+    module. The duration comes from the video stream, else from the
+    container (WebM and Matroska keep it there only). The frame rate is
+    ``r_frame_rate``, else ``avg_frame_rate`` when the first reads ``0/0``.
+    An embedded cover picture is not taken for the video stream.
+    ``http_headers`` are passed through ffprobe's ``-headers`` flag so
+    URL-protected streams probe correctly.
 
     Raises
     ------
     ValueError
-        If the file carries no video stream -- an audio file, most often.
-        Audio is audio-helper's half of the split; see
-        ``audio_helper.get_audio_duration``.
+        If the file carries no video stream (an audio file, most often, cover
+        picture or not), states no duration or no frame rate. Audio is
+        audio-helper's half of the split; see ``audio_helper.get_audio_duration``.
+    FfmpegError
+        If ffprobe cannot read the file; the message carries its stderr.
     """
-    is_url = video_file.startswith(("http://", "https://"))
-    if not is_url:
-        osh.checkfile(video_file, msg=f"Video file not found: {video_file}")
-
-    # For URL inputs, splice the user's http_headers into ffprobe's
-    # input options. ffmpeg-python's ``probe`` accepts arbitrary kwargs
-    # which it converts into CLI flags.
-    probe_kwargs: dict = {}
-    if is_url:
-        # Bound the read before anything else: an unbounded probe of a stalled
-        # URL never returns. See _rw_timeout_us.
-        timeout_us = _rw_timeout_us()
-        if timeout_us > 0:
-            probe_kwargs["rw_timeout"] = timeout_us
-        if http_headers:
-            # ffmpeg expects a single CRLF-separated string before -i.
-            probe_kwargs["headers"] = (
-                "\r\n".join(f"{k}: {v}" for k, v in http_headers.items()) + "\r\n"
-            )
-
-    probe = ffmpeg.probe(video_file, **probe_kwargs)
-    video_info = next((s for s in probe["streams"] if s["codec_type"] == "video"), None)
-    if video_info is None:
-        # A file with no video stream is almost always a caller reaching for
-        # the wrong half of a deliberate split -- audio belongs to
-        # audio-helper, as video_duration's own docstring says -- rather than a
-        # corrupt input. Name the other half. Until this guard existed the
-        # generator above raised a bare StopIteration from inside next(),
-        # which carries no file name, no cause, and reads as a bug in here.
-        has_audio = any(s["codec_type"] == "audio" for s in probe["streams"])
-        what = "it is audio-only" if has_audio else "it has no decodable video stream"
+    p = _probe_video(video_file, http_headers)
+    if p["duration"] is None:
         raise ValueError(
-            f"{video_file}: {what}, and video_dimensions requires a video stream. "
-            "For an audio file use audio_helper.get_audio_duration or "
-            "audio_helper.load_audio."
+            f"{video_file}: neither the video stream nor the container states a duration"
         )
-    width = int(video_info["width"])
-    height = int(video_info["height"])
-    duration = float(video_info["duration"])
-    frame_rate = video_info["r_frame_rate"]
-    frame_rate = frame_rate.split("/")
-    frame_rate = float(frame_rate[0]) / float(frame_rate[1])
-    has_sound = any(s["codec_type"] == "audio" for s in probe["streams"])
+    if p["frame_rate"] is None:
+        raise ValueError(
+            f"{video_file}: unknown frame rate (r_frame_rate and avg_frame_rate both read "
+            f"{p['video'].get('r_frame_rate')!r} / {p['video'].get('avg_frame_rate')!r})"
+        )
     d = {
-        "width": width,
-        "height": height,
-        "duration": duration,
-        "frame_rate": frame_rate,
-        "has_sound": has_sound,
+        "width": p["width"],
+        "height": p["height"],
+        "duration": p["duration"],
+        "frame_rate": p["frame_rate"],
+        "has_sound": p["has_sound"],
     }
     return d
 
@@ -480,6 +631,41 @@ def _ffmpeg_serialize() -> Iterator[None]:
             fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
 
 
+@functools.cache
+def _ffmpeg_listing(flag: str) -> str:
+    """What ``ffmpeg -hide_banner <flag>`` prints, read once per process.
+
+    ``flag`` is ``-encoders``, ``-hwaccels`` or ``-filters``: facts about the
+    local ffmpeg build, which do not change while the process runs. The answer
+    is cached, so a batch of conversions spawns ffmpeg once per question
+    instead of once per file. The spawn has a 10 s timeout. A missing ffmpeg,
+    a timeout or any spawn failure reads as an empty listing, so each caller
+    falls back on its software path.
+
+    Parameters
+    ----------
+    flag : str
+        The listing option passed to ffmpeg.
+
+    Returns
+    -------
+    str
+        ffmpeg's stdout, or ``""``.
+    """
+    if shutil.which("ffmpeg") is None:
+        return ""
+    try:
+        return subprocess.run(
+            ["ffmpeg", "-hide_banner", flag],
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=10,
+        ).stdout
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
 def hw_vcodec(software: str, hardware: str) -> str:
     """*hardware* on macOS when the ffmpeg build actually lists that encoder, else *software*.
 
@@ -493,18 +679,9 @@ def hw_vcodec(software: str, hardware: str) -> str:
     Darwin, or the named hardware encoder is unlisted, so a probe hiccup degrades to the slower,
     always-available path rather than raising.
     """
-    if platform.system().lower() != "darwin" or shutil.which("ffmpeg") is None:
+    if platform.system().lower() != "darwin":
         return software
-    try:
-        listed = subprocess.run(
-            ["ffmpeg", "-hide_banner", "-encoders"],
-            capture_output=True,
-            text=True,
-            check=False,
-        ).stdout
-    except Exception:
-        return software
-    return hardware if hardware in listed else software
+    return hardware if hardware in _ffmpeg_listing("-encoders") else software
 
 
 def _transcode_vcodec() -> str:
@@ -558,8 +735,6 @@ def video_converter(
     # Check if the input video file exists and is valid
     assert is_valid_video_file(input_video), f"Input video file not okay:\n\t{input_video}"
 
-    quiet = osh.verbosity() <= 0  # Determine verbosity level
-
     # Extract folder and file extension details
     fi, bi, input_ext = osh.folder_name_ext(input_video)
     if osh.emptystring(output_video):
@@ -585,20 +760,20 @@ def video_converter(
     # CPU-minutes on this exact step, see _transcode_vcodec's docstring).
     if not frame_rate and not width and not height and not without_sound:
         if input_ext.lower() == output_ext.lower():
-            ffmpeg.input(input_video).output(output_video, vcodec="copy", acodec="copy").run(
-                overwrite_output=True, quiet=quiet
-            )
+            _run(ffmpeg.input(input_video).output(output_video, vcodec="copy", acodec="copy"))
         else:
             vcodec = _transcode_vcodec()
             with _ffmpeg_serialize():
                 try:
-                    ffmpeg.input(input_video).output(
-                        output_video,
-                        vcodec=vcodec,
-                        acodec="aac",
-                        pix_fmt="yuv420p",
-                        threads=_MAX_THREADS,
-                    ).run(overwrite_output=True, quiet=quiet)
+                    _run(
+                        ffmpeg.input(input_video).output(
+                            output_video,
+                            vcodec=vcodec,
+                            acodec="aac",
+                            pix_fmt="yuv420p",
+                            threads=_MAX_THREADS,
+                        )
+                    )
                 except ffmpeg.Error:
                     # VideoToolbox has a small, machine-dependent cap on concurrent hardware
                     # encode sessions, so a genuine encoder error can still happen even serialized
@@ -610,13 +785,15 @@ def video_converter(
                     logger.warning(
                         f"  video_converter: hardware encode ({vcodec}) failed, retrying on libx264"
                     )
-                    ffmpeg.input(input_video).output(
-                        output_video,
-                        vcodec="libx264",
-                        acodec="aac",
-                        pix_fmt="yuv420p",
-                        threads=_MAX_THREADS,
-                    ).run(overwrite_output=True, quiet=quiet)
+                    _run(
+                        ffmpeg.input(input_video).output(
+                            output_video,
+                            vcodec="libx264",
+                            acodec="aac",
+                            pix_fmt="yuv420p",
+                            threads=_MAX_THREADS,
+                        )
+                    )
         assert is_valid_video_file(output_video), f"Failed to convert video file:\n\t{output_video}"
         logger.info(f"Video file converted successfully:\n{output_video}")
         return
@@ -642,9 +819,7 @@ def video_converter(
                 transcode_kwargs["an"] = None
             else:
                 transcode_kwargs["acodec"] = "aac"
-            ffmpeg.input(input_video).output(temp_input, **transcode_kwargs).run(
-                overwrite_output=True, quiet=quiet
-            )
+            _run(ffmpeg.input(input_video).output(temp_input, **transcode_kwargs))
         else:
             osh.copyfile(input_video, temp_input)  # Direct copy if already MP4
 
@@ -673,13 +848,11 @@ def video_converter(
 
         # Perform the conversion with the specified options
         stream = stream.output(temp_output, **ffmpeg_options)
-        stream.run(overwrite_output=True, quiet=quiet)
+        _run(stream)
 
         # If the output format is not MP4, perform final conversion
         if output_ext.lower() != "mp4":
-            ffmpeg.input(temp_output).output(output_video, vcodec="copy", acodec="copy").run(
-                overwrite_output=True, quiet=quiet
-            )
+            _run(ffmpeg.input(temp_output).output(output_video, vcodec="copy", acodec="copy"))
         else:
             osh.copyfile(temp_output, output_video)  # Copy to final output if MP4
 
@@ -758,17 +931,7 @@ def _resolve_hwaccel(hwaccel: str | None) -> str | None:
     """
     if hwaccel != "auto":
         return hwaccel
-    if shutil.which("ffmpeg") is None:
-        return None
-    try:
-        supported = subprocess.run(
-            ["ffmpeg", "-hide_banner", "-hwaccels"],
-            capture_output=True,
-            text=True,
-            check=False,
-        ).stdout
-    except Exception:
-        return None
+    supported = _ffmpeg_listing("-hwaccels")
     system = platform.system().lower()
     if system == "darwin" and "videotoolbox" in supported:
         return "videotoolbox"
@@ -1934,7 +2097,6 @@ def dump_frames(frames_list: list[np.ndarray], output_movie: str, fps: int = 30)
     )
 
     _, _, output_ext = osh.folder_name_ext(output_movie)
-    quiet = osh.verbosity() <= 0
 
     with osh.temporary_folder() as temp_folder:
         try:
@@ -1946,14 +2108,10 @@ def dump_frames(frames_list: list[np.ndarray], output_movie: str, fps: int = 30)
                 cv2.imwrite(frame_path, frame)
 
             temp_movie = osh.join([temp_folder, "temp_movie.mp4"])
-            ffmpeg.input(frame_pattern, framerate=fps).output(temp_movie).run(
-                overwrite_output=True, quiet=quiet
-            )
+            _run(ffmpeg.input(frame_pattern, framerate=fps).output(temp_movie))
 
             if output_ext.lower() != "mp4":
-                ffmpeg.input(temp_movie).output(output_movie, vcodec="copy", acodec="copy").run(
-                    overwrite_output=True, quiet=quiet
-                )
+                _run(ffmpeg.input(temp_movie).output(output_movie, vcodec="copy", acodec="copy"))
             else:
                 osh.copyfile(temp_movie, output_movie)
 
@@ -2003,17 +2161,18 @@ def to_editing_intermediate(input_video: str, output_video: str, *, gop: int = 1
     >>> to_editing_intermediate("meeting.mp4", "meeting.edit.mp4")  # doctest: +SKIP
     """
     assert is_valid_video_file(input_video), f"Video file not okay:\n\t{input_video}"
-    quiet = osh.verbosity() <= 0
-    ffmpeg.input(input_video).output(
-        output_video,
-        vcodec="libx264",
-        pix_fmt="yuv420p",
-        g=gop,
-        keyint_min=gop,
-        sc_threshold=0,  # disable scene-cut-triggered extra keyframes changing the interval
-        preset="ultrafast",  # speed over compression — this file is a throwaway intermediate
-        acodec="pcm_s16le",  # uncompressed: every sample is independently cuttable, like gop=1
-    ).run(overwrite_output=True, quiet=quiet)
+    _run(
+        ffmpeg.input(input_video).output(
+            output_video,
+            vcodec="libx264",
+            pix_fmt="yuv420p",
+            g=gop,
+            keyint_min=gop,
+            sc_threshold=0,  # disable scene-cut-triggered extra keyframes changing the interval
+            preset="ultrafast",  # speed over compression — this file is a throwaway intermediate
+            acodec="pcm_s16le",  # uncompressed: every sample is independently cuttable, like gop=1
+        )
+    )
     assert is_valid_video_file(output_video), f"Failed to write intermediate:\n\t{output_video}"
     logger.info(f"Editing intermediate written: {output_video}")
 
@@ -2060,14 +2219,12 @@ def extract_video_chunk(
         f"Temporal crop is inconsistent (start: {sample_start}, end: {sample_end}, duration: {duration})"
     )
 
-    quiet = True
-
     if copy:
         # Pure stream copy: no re-encode, no intermediate normalization pass needed
         # (the caller is expected to hand us an already-uniform, all-keyframe file).
-        ffmpeg.input(input_video, ss=sample_start, to=sample_end).output(
-            output_video, c="copy"
-        ).run(overwrite_output=True, quiet=quiet)
+        _run(
+            ffmpeg.input(input_video, ss=sample_start, to=sample_end).output(output_video, c="copy")
+        )
         if not is_valid_video_file(output_video):
             raise RuntimeError(
                 f"Video could not be cropped (original: {input_video}, "
@@ -2088,25 +2245,23 @@ def extract_video_chunk(
         # MP4-compatible (h264 + aac); for arbitrary inputs we transcode
         # to H.264/AAC, which every MP4-class container accepts.
         if input_ext.lower() != "mp4":
-            ffmpeg.input(input_video).output(
-                temp_input,
-                vcodec="libx264",
-                acodec="aac",
-                pix_fmt="yuv420p",
-            ).run(overwrite_output=True, quiet=quiet)
+            _run(
+                ffmpeg.input(input_video).output(
+                    temp_input,
+                    vcodec="libx264",
+                    acodec="aac",
+                    pix_fmt="yuv420p",
+                )
+            )
         else:
             osh.copyfile(input_video, temp_input)  # Direct copy if already MP4
 
         # Actually do the temporal selection
-        ffmpeg.input(temp_input, ss=sample_start, to=sample_end).output(temp_output).run(
-            overwrite_output=True
-        )
+        _run(ffmpeg.input(temp_input, ss=sample_start, to=sample_end).output(temp_output))
 
         # If the output format is not MP4, perform final conversion
         if output_ext.lower() != "mp4":
-            ffmpeg.input(temp_output).output(output_video, vcodec="copy", acodec="copy").run(
-                overwrite_output=True, quiet=quiet
-            )
+            _run(ffmpeg.input(temp_output).output(output_video, vcodec="copy", acodec="copy"))
         else:
             osh.copyfile(temp_output, output_video)  # Copy to final output if MP4
 
@@ -2236,8 +2391,6 @@ def compress_video(
     logger.info(f"Compressing video file (target {target_size_mb} MB):\n\t{input_video}")
     assert is_valid_video_file(input_video), f"Input video file not okay:\n\t{input_video}"
 
-    quiet = osh.verbosity() <= 0
-
     fi, bi, input_ext = osh.folder_name_ext(input_video)
     if osh.emptystring(output_video):
         output_video = osh.join(fi, bi + "-compressed.mp4")
@@ -2258,9 +2411,11 @@ def compress_video(
         # already an acceptable size, or re-encoding artifacts are unwanted) — a plain
         # remux, no bitrate math, no two-pass. Still gets +faststart, so the file plays
         # from the start on the same surface (web player) this function is built for.
-        ffmpeg.input(input_video).output(
-            output_video, **{"c": "copy", "movflags": "+faststart"}
-        ).run(overwrite_output=True, quiet=osh.verbosity() <= 0)
+        _run(
+            ffmpeg.input(input_video).output(
+                output_video, **{"c": "copy", "movflags": "+faststart"}
+            )
+        )
         assert is_valid_video_file(output_video), f"Failed to remux video file:\n\t{output_video}"
         logger.info(f"Video file remuxed (no re-encode):\n\t{output_video}")
         return output_video
@@ -2310,9 +2465,7 @@ def compress_video(
         }
         try:
             with _ffmpeg_serialize():
-                ffmpeg.input(input_video).output(output_video, **hw_kwargs).run(
-                    overwrite_output=True, quiet=quiet
-                )
+                _run(ffmpeg.input(input_video).output(output_video, **hw_kwargs))
         except ffmpeg.Error:
             # Same small, machine-dependent cap on concurrent VideoToolbox sessions as
             # video_converter's hardware path (see its matching comment, also
@@ -2379,12 +2532,8 @@ def compress_video(
         # lock across both rather than release-and-reacquire between them, so another process's
         # file can't wedge itself between pass 1 and pass 2 of this one.
         with _ffmpeg_serialize():
-            ffmpeg.input(input_video).output(os.devnull, **pass1_kwargs).run(
-                overwrite_output=True, quiet=quiet
-            )
-            ffmpeg.input(input_video).output(output_video, **pass2_kwargs).run(
-                overwrite_output=True, quiet=quiet
-            )
+            _run(ffmpeg.input(input_video).output(os.devnull, **pass1_kwargs))
+            _run(ffmpeg.input(input_video).output(output_video, **pass2_kwargs))
 
     assert is_valid_video_file(output_video), f"Failed to compress video file:\n\t{output_video}"
     logger.info(f"Video file compressed successfully:\n\t{output_video}")
@@ -2454,18 +2603,7 @@ def has_libvmaf() -> bool:
     >>> isinstance(has_libvmaf(), bool)
     True
     """
-    if shutil.which("ffmpeg") is None:
-        return False
-    try:
-        listed = subprocess.run(
-            ["ffmpeg", "-hide_banner", "-filters"],
-            capture_output=True,
-            text=True,
-            check=False,
-        ).stdout
-    except Exception:
-        return False
-    return re.search(r"\blibvmaf\b", listed) is not None
+    return re.search(r"\blibvmaf\b", _ffmpeg_listing("-filters")) is not None
 
 
 def _vmaf_windows(
@@ -2571,7 +2709,6 @@ def vmaf_score(
     # VideoToolbox decode only: it hands frames back to system memory on its own,
     # where a CUDA / QSV decode would need an explicit download in the graph.
     hwaccel = "videotoolbox" if _resolve_hwaccel("auto") == "videotoolbox" else None
-    quiet = osh.verbosity() <= 0
 
     def _prepared(path: str, start: float, length: float) -> ffmpeg.nodes.FilterableStream:
         """One side of the comparison: seeked, scaled to 1080p at most, timestamped by rank."""
@@ -2590,7 +2727,7 @@ def vmaf_score(
         log = osh.join(tmp, "vmaf.json")
         for start, length in _vmaf_windows(duration, windows, window_seconds):
             osh.remove_files([log])
-            (
+            _run(
                 ffmpeg.filter(
                     [
                         _prepared(distorted_video, start, length),
@@ -2602,8 +2739,8 @@ def vmaf_score(
                     log_path=log,
                 )
                 .output("-", f="null")
-                .global_args("-filter_threads", str(threads))
-                .run(quiet=quiet)
+                .global_args("-filter_threads", str(threads)),
+                overwrite_output=False,
             )
             with open(log, encoding="utf-8") as fh:
                 scores += [f["metrics"]["vmaf"] for f in json.load(fh)["frames"]]
@@ -2631,21 +2768,22 @@ def _shrink_probe(path: str) -> dict:
         ``size`` (bytes), ``duration`` (s), ``vcodec``, ``width``, ``height``
         and ``audio``, a list of ``(codec, channels, kbps)``. An embedded cover
         picture is not taken for the video stream.
+
+    Raises
+    ------
+    ValueError
+        No video stream, with the file named (see :func:`_probe_video`).
     """
-    probe = ffmpeg.probe(path)
-    streams = probe.get("streams") or []
-    video = next(
-        s
-        for s in streams
-        if s.get("codec_type") == "video" and not (s.get("disposition") or {}).get("attached_pic")
-    )
-    fmt = probe.get("format") or {}
+    p = _probe_video(path)
+    streams = p["streams"]
     return {
         "size": os.path.getsize(path),
-        "duration": float(fmt.get("duration") or video.get("duration") or 0.0),
-        "vcodec": video.get("codec_name"),
-        "width": int(video.get("width") or 0),
-        "height": int(video.get("height") or 0),
+        # The container's duration first: the size over it is the bitrate a
+        # player sees, audio included. _probe_video's own falls back on it.
+        "duration": float(p["format"].get("duration") or p["duration"] or 0.0),
+        "vcodec": p["vcodec"],
+        "width": p["width"],
+        "height": p["height"],
         "audio": [
             (s.get("codec_name"), int(s.get("channels") or 2), int(s.get("bit_rate") or 0) // 1000)
             for s in streams
@@ -2754,28 +2892,25 @@ def _shrink_encode(
     }
     if vcodec == "libx265":
         out_kwargs.update({"preset": "medium", "x265-params": f"pools={threads}:log-level=error"})
-    quiet = osh.verbosity() <= 0
 
-    def _run(in_kwargs: dict, extra: dict) -> None:
+    def _encode(in_kwargs: dict, extra: dict) -> None:
         """Map the picture and every audio track, then encode under the system-wide lock."""
         src = ffmpeg.input(input_video, threads=threads, **in_kwargs)
         # The real picture only ("V": an embedded cover is also a video stream).
         streams = [src["V:0"]] + ([src["a"]] if info["audio"] else [])
         with _ffmpeg_serialize():
-            ffmpeg.output(*streams, output_video, **out_kwargs, **extra).run(
-                overwrite_output=True, quiet=quiet
-            )
+            _run(ffmpeg.output(*streams, output_video, **out_kwargs, **extra))
 
     if vcodec == "hevc_videotoolbox":
         try:
-            _run({"hwaccel": "videotoolbox", "hwaccel_output_format": "videotoolbox_vld"}, {})
+            _encode({"hwaccel": "videotoolbox", "hwaccel_output_format": "videotoolbox_vld"}, {})
             return
         except ffmpeg.Error:
             logger.info("shrink_video: hardware decode refused, retrying with a software decode")
             osh.remove_files([output_video])
-            _run({}, {"pix_fmt": "nv12"})
+            _encode({}, {"pix_fmt": "nv12"})
             return
-    _run({}, {"pix_fmt": "yuv420p"})
+    _encode({}, {"pix_fmt": "yuv420p"})
 
 
 def shrink_video(
@@ -3008,12 +3143,13 @@ def black_video(
         width -= 1
     if height % 2:
         height -= 1
-    quiet = osh.verbosity() <= 0
 
-    (
-        ffmpeg.input(f"color=c=black:s={width}x{height}:r={frame_rate}", f="lavfi", t=duration)
-        .output(output_video, vcodec="libx264", pix_fmt="yuv420p", preset="medium", crf=20, an=None)
-        .run(overwrite_output=True, quiet=quiet)
+    _run(
+        ffmpeg.input(
+            f"color=c=black:s={width}x{height}:r={frame_rate}", f="lavfi", t=duration
+        ).output(
+            output_video, vcodec="libx264", pix_fmt="yuv420p", preset="medium", crf=20, an=None
+        )
     )
     assert is_valid_video_file(output_video), f"Failed to write black_video:\n\t{output_video}"
 
@@ -3055,7 +3191,6 @@ def image_loop_to_video(
     """
     osh.checkfile(image, msg=f"Image not found: {image}")
     assert duration > 0, f"image_loop_to_video duration must be > 0, got {duration}"
-    quiet = osh.verbosity() <= 0
 
     stream = ffmpeg.input(image, loop=1, framerate=frame_rate, t=duration)
     out_kwargs = {
@@ -3089,7 +3224,7 @@ def image_loop_to_video(
     else:
         out_kwargs["vf"] = f"format=yuv420p,fps={frame_rate}"
 
-    stream.output(output_video, **out_kwargs).run(overwrite_output=True, quiet=quiet)
+    _run(stream.output(output_video, **out_kwargs))
     assert is_valid_video_file(output_video), (
         f"Failed to write image_loop_to_video:\n\t{output_video}"
     )
@@ -3135,7 +3270,6 @@ def concat_videos(
     assert len(input_videos) > 0, "concat_videos: empty input list"
     for v in input_videos:
         osh.checkfile(v, msg=f"Input video not found: {v}")
-    quiet = osh.verbosity() <= 0
 
     with osh.temporary_filename(suffix=".txt", mode="w") as manifest:
         with open(manifest, "w") as fh:
@@ -3161,10 +3295,7 @@ def concat_videos(
         else:
             out_kwargs.update({"vcodec": "copy", "acodec": "copy"})
 
-        stream.output(output_video, **out_kwargs).run(
-            overwrite_output=True,
-            quiet=quiet,
-        )
+        _run(stream.output(output_video, **out_kwargs))
 
     assert is_valid_video_file(output_video), f"Failed to write concat_videos:\n\t{output_video}"
 
@@ -3215,7 +3346,6 @@ def overlay_image(
     _refuse_output_over_input(output_video, [input_video, image])
     osh.checkfile(input_video, msg=f"Input video not found: {input_video}")
     osh.checkfile(image, msg=f"Overlay image not found: {image}")
-    quiet = osh.verbosity() <= 0
 
     in_v = ffmpeg.input(input_video)
     in_img = ffmpeg.input(image)
@@ -3230,7 +3360,7 @@ def overlay_image(
         out = ffmpeg.output(overlaid, in_v.audio, output_video, acodec="copy", **out_kwargs)
     else:
         out = ffmpeg.output(overlaid, output_video, an=None, **out_kwargs)
-    out.run(overwrite_output=True, quiet=quiet)
+    _run(out)
     assert is_valid_video_file(output_video), f"Failed to write overlay_image:\n\t{output_video}"
 
 
@@ -3278,15 +3408,16 @@ def extract_audio_track(
     _refuse_output_over_input(output_audio, [input_video])
     osh.checkfile(input_video, msg=f"Input video not found: {input_video}")
     assert is_valid_video_file(input_video), f"Invalid input video file: {input_video}"
-    quiet = osh.verbosity() <= 0
 
-    ffmpeg.input(input_video).output(
-        output_audio,
-        vn=None,  # drop the video stream
-        ac=channels,
-        ar=sample_rate,
-        acodec=encoding,
-    ).run(overwrite_output=True, quiet=quiet)
+    _run(
+        ffmpeg.input(input_video).output(
+            output_audio,
+            vn=None,  # drop the video stream
+            ac=channels,
+            ar=sample_rate,
+            acodec=encoding,
+        )
+    )
 
     osh.checkfile(
         output_audio,
@@ -3338,7 +3469,6 @@ def mux_audio_video(
     _refuse_output_over_input(output_video, [input_video, input_audio])
     osh.checkfile(input_video, msg=f"Input video not found: {input_video}")
     osh.checkfile(input_audio, msg=f"Input audio not found: {input_audio}")
-    quiet = osh.verbosity() <= 0
 
     in_v = ffmpeg.input(input_video)
     in_a = ffmpeg.input(input_audio)
@@ -3347,10 +3477,7 @@ def mux_audio_video(
         out_kwargs["audio_bitrate"] = audio_bitrate
     if shortest:
         out_kwargs["shortest"] = None
-    ffmpeg.output(in_v.video, in_a.audio, output_video, **out_kwargs).run(
-        overwrite_output=True,
-        quiet=quiet,
-    )
+    _run(ffmpeg.output(in_v.video, in_a.audio, output_video, **out_kwargs))
     assert is_valid_video_file(output_video), f"Failed to write mux_audio_video:\n\t{output_video}"
 
 
@@ -3418,7 +3545,6 @@ def burn_subtitles(
     _refuse_output_over_input(output_video, [input_video, subtitles_file])
     osh.checkfile(input_video, msg=f"Input video not found: {input_video}")
     osh.checkfile(subtitles_file, msg=f"Subtitles file not found: {subtitles_file}")
-    quiet = osh.verbosity() <= 0
 
     # Check the obvious user error first (wrong file format) so callers on a
     # libass-less ffmpeg still get a clear ValueError on a bogus path instead
@@ -3435,11 +3561,9 @@ def burn_subtitles(
     # `--enable-libass` (some Homebrew formulae, minimal docker images, …)
     # silently lack it and produce a cryptic "Error parsing filterchain".
     # Fail fast with an actionable error instead.
-    import subprocess as _sp
-
-    _filters = _sp.run(
-        ["ffmpeg", "-hide_banner", "-filters"], capture_output=True, text=True, check=False
-    ).stdout
+    _filters = _ffmpeg_listing("-filters")
+    if not _filters:
+        raise RuntimeError("ffmpeg listed no filter: it is missing from PATH or did not answer")
     if "subtitles" not in _filters:
         raise RuntimeError(
             "ffmpeg has no `subtitles` filter (libass missing). Rebuild "
@@ -3470,8 +3594,5 @@ def burn_subtitles(
         out_kwargs["acodec"] = "copy"
     else:
         out_kwargs["an"] = None
-    in_stream.output(output_video, **out_kwargs).run(
-        overwrite_output=True,
-        quiet=quiet,
-    )
+    _run(in_stream.output(output_video, **out_kwargs))
     assert is_valid_video_file(output_video), f"Failed to write burn_subtitles:\n\t{output_video}"

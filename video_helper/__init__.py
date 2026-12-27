@@ -89,6 +89,7 @@ _LAZY_EXPORTS: dict[str, str] = {
     "extract_frames": ".main",
     "extract_unique_colors": ".main",
     "extract_video_chunk": ".main",
+    "FfmpegError": ".main",
     "has_libvmaf": ".main",
     "hw_vcodec": ".main",
     "image_loop_to_video": ".main",
@@ -171,6 +172,7 @@ __all__ = [
     "mux_audio_video",
     "burn_subtitles",
     "hw_vcodec",
+    "FfmpegError",
     # Subtitles: the format layer
     "Cue",
     "parse",

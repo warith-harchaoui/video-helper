@@ -158,7 +158,9 @@ async def _upstream_error_handler(_request, exc: Exception) -> JSONResponse:
 
     Covers ``RuntimeError`` (e.g. a failed crop/convert/compress),
     ``ImportError`` (an optional backend extra not installed), and
-    ``ffmpeg.Error`` (the underlying ``ffmpeg`` process itself failed) —
+    ``ffmpeg.Error`` (the underlying ``ffmpeg`` process itself failed; its
+    subclass ``FfmpegError`` puts the tail of ffmpeg's stderr in ``str(exc)``,
+    so the detail tells the client why) —
     none of these are the API server's own bug, but they're not the
     caller's malformed input either, so 502 (upstream failure) fits better
     than 500 or a blanket 400.
