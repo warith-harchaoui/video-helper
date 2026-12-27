@@ -6,7 +6,7 @@ custom shell) can call video-helper's operations (validation, dimensions,
 duration, format conversion, chunking, black-video/image-loop generation,
 concat, overlay, audio mux/extraction, subtitle burn/conversion, frame
 extraction, and dense optical flow) as first-class tools. Uses `fastmcp`
-(https://github.com/tadata-org/fastmcp): one wrapper publishes the whole
+(https://github.com/PrefectHQ/fastmcp): one wrapper publishes the whole
 existing HTTP surface, so the routes are never duplicated.
 
 Install the extra to pull in ``fastmcp``::

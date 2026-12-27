@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **The input file is positional.** `video-helper duration clip.mp4` works as with ffmpeg, on every subcommand that takes one input. `--input` is still accepted, though giving both is a usage error. The examples use the short form.
+
+### Changed
+
+- **`video-helper-mcp` listens on port 8002 by default, instead of 8000.** Nine bricks of the suite shared port 8000, so no two of them ran side by side. The suite's Code Mode gateway, one MCP endpoint in front of every running brick, found none of them to reach. `--port` and `VIDEO_HELPER_PORT` choose another port as before.
+- **The Windows console fix comes from os-helper.** The cp1252 fix of the previous release now calls os-helper's `console_never_refuses_a_character()` in place of a local copy of that function. os-helper 4.3.0 is the new minimum.
+- **os-helper's `Catalog.render_page` draws the GUI page.** `render_gui` delegates to it. The page is identical to the byte, in French, in English and in an unknown language.
+- **The MCP (Model Context Protocol) surface runs on FastMCP.** Installing the `[mcp]` extra now pulls `fastmcp` in place of `fastapi-mcp` and its `mcp<2` cap, which clashed with every package needing version 2 of the `mcp` library. Python 3.11 and later get fastmcp 4, built on `mcp` 2.x, while Python 3.10 gets fastmcp 3, which stays on `mcp` 1.x. Every HTTP route is published as a tool at the same `/mcp` path, as before.
+
+### Fixed
+
+- **The quick start runs in an empty folder.** ffmpeg makes the test video (10 s, 1920×1080, 30 frames per second, with sound). A shell heredoc writes the SRT subtitle file, then os-helper creates `video_tests/` before the conversion. A test replays the whole section in an empty folder.
+- **`video-helper-mcp` without its extra prints one line.** A missing extra ended in a traceback that buried the install command. The command, `--help` included, now prints that command (`pip install "video-helper[mcp]"`) on one line and exits 1. A library import of the module raises `ImportError` as before.
+
 ## [2.11.0] - 2026-12-07
 
 ### Added
