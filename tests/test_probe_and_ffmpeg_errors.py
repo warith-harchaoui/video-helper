@@ -229,7 +229,7 @@ def test_build_listings_spawn_ffmpeg_once_with_a_timeout(monkeypatch) -> None:
         calls.append((tuple(cmd), kwargs.get("timeout")))
         return _Done()
 
-    monkeypatch.setattr(main_mod.shutil, "which", lambda _name: "/usr/bin/ffmpeg")
+    monkeypatch.setattr(main_mod.shutil, "which", lambda name: name)
     monkeypatch.setattr(main_mod.subprocess, "run", fake_run)
     main_mod._ffmpeg_listing.cache_clear()
     try:
