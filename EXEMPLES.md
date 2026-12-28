@@ -863,13 +863,22 @@ $ video-helper duration clip.mp4
 
 $ video-helper dimensions clip.mp4
 {
-  "width": 1920,
-  "height": 1080,
-  "duration": 12.333333,
-  "frame_rate": 30.0,
-  "has_sound": true
+  "ok": true,
+  "data": {
+    "width": 1920,
+    "height": 1080,
+    "duration": 12.333333,
+    "frame_rate": 30.0,
+    "has_sound": true
+  },
+  "error": null
 }
 ```
+
+`dimensions` range sa réponse dans une enveloppe JSON à trois clés, `ok`,
+`data` et `error`, comme `shrink` et `extract-frames`. `validate` sort en `0`
+pour une vidéo lisible, en `1` pour une autre et en `2` quand la sonde
+elle-même a échoué, comme `grep`.
 
 Chaque commande qui écrit un seul fichier affiche en retour le chemin écrit,
 ce qui s'enchaîne avec `$(…)` :
@@ -914,13 +923,17 @@ JSON, pour que l'étape suivante d'un script shell puisse le lire avec `jq` :
 $ video-helper extract-frames clip.mp4 --output-dir frames \
       --frame-interval 2 --start 0 --end 6
 {
-  "frames": [
-    "frames/frame_000000000.png",
-    "frames/frame_000000001.png",
-    "frames/frame_000000002.png",
-    "frames/frame_000000003.png"
-  ],
-  "count": 4
+  "ok": true,
+  "data": {
+    "frames": [
+      "frames/frame_000000000.png",
+      "frames/frame_000000001.png",
+      "frames/frame_000000002.png",
+      "frames/frame_000000003.png"
+    ],
+    "count": 4
+  },
+  "error": null
 }
 ```
 

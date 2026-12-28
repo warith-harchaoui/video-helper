@@ -61,7 +61,6 @@ Warith Harchaoui, Ph.D. — https://linkedin.com/in/warith-harchaoui/
 from __future__ import annotations
 
 import functools
-import json
 import os
 import sys
 from collections.abc import Callable
@@ -75,6 +74,7 @@ from . import (
     burn_subtitles,
     compress_video,
     concat_videos,
+    envelope,
     extract_audio_track,
     extract_frames,
     extract_optical_flow,
@@ -151,7 +151,16 @@ def _input_file(
 # ---------------------------------------------------------------------------
 
 
+class _Group(envelope.Group):
+    """The command group: one JSON envelope, one error line (see envelope)."""
+
+    json_by_default = frozenset({"dimensions", "shrink", "extract-frames"})
+    # validate answers yes (0) or no (1); a probe that could not run exits 2.
+    exit_codes_on_failure = {"validate": 2}
+
+
 @click.group(
+    cls=_Group,
     epilog="⭐️ on GitHub: https://github.com/warith-harchaoui/video-helper",
     context_settings={"help_option_names": ["-h", "--help"], "max_content_width": 100},
 )
@@ -212,7 +221,7 @@ def _parse_headers(pairs: tuple[str, ...]) -> dict | None:
 def dimensions(input_: str, header: tuple[str, ...]) -> None:
     """Emit width/height/duration/frame_rate/has_sound as JSON."""
     info = video_dimensions(input_, http_headers=_parse_headers(header))
-    click.echo(json.dumps(info, indent=2))
+    envelope.emit(info)
 
 
 # ---------------------------------------------------------------------------
@@ -445,7 +454,7 @@ def shrink(
         threads=threads,
         overwrite=not no_overwrite,
     )
-    click.echo(json.dumps(report, indent=2))
+    envelope.emit(report)
 
 
 # ---------------------------------------------------------------------------
@@ -768,7 +777,7 @@ def extract_frames_cmd(
         path = os.path.join(output_dir, f"frame_{i:09d}.png")
         cv2.imwrite(path, frame)
         written.append(path)
-    click.echo(json.dumps({"frames": written, "count": len(written)}, indent=2))
+    envelope.emit({"frames": written, "count": len(written)})
 
 
 # ---------------------------------------------------------------------------

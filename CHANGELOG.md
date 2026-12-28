@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed (breaking)
+
+- **The JSON commands print one envelope, `{"ok", "data", "error"}`.** `dimensions`, `shrink` and `extract-frames` move their answer under `data`. A failure sets `ok` to false and puts the exception type and its message in `error`. Read `.data.width` where a script read `.width`.
+- **`validate` exits 2 when the probe could not run.** It exits 0 for a readable video and 1 for one that is not, as before. A probe that raised used to exit 1 too, so a script could not tell "not a video" from "ffprobe is missing".
+
 ### Added
 
 - **The input file is positional.** `video-helper duration clip.mp4` works as with ffmpeg, on every subcommand that takes one input. `--input` is still accepted, though giving both is a usage error. The examples use the short form.

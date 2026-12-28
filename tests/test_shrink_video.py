@@ -204,7 +204,7 @@ def test_cli_prints_the_report(over_encoded, tmp_path) -> None:
         ],
     )
     assert result.exit_code == 0, result.output
-    assert json.loads(result.output)["decision"] == "shrunk" and out.exists()
+    assert json.loads(result.output)["data"]["decision"] == "shrunk" and out.exists()
 
 
 @needs_vmaf
