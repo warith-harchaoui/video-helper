@@ -605,9 +605,9 @@ vh.images_to_video("frames/f%04d.png", "film.mp4", frame_rate=24,
                    output_frame_rate=30, audio="narration.wav", duration=42.5)
 ```
 
-Un diaporama : chaque slide reste sa durée, un fondu de 0,5 s mène à la
-suivante, un zoom lent court sur chacune, la narration démarre après une
-seconde, un sous-titre PNG n'apparaît qu'entre 2,0 s et 4,5 s :
+Chaque diapositive de ce diaporama reste à l'écran sa propre durée. Un fondu
+de 0,5 s mène à la suivante, un zoom lent anime chacune. La narration démarre
+après une seconde. Un sous-titre PNG n'apparaît qu'entre 2,0 s et 4,5 s :
 
 ```python
 total = vh.slideshow(
@@ -623,8 +623,8 @@ total = vh.slideshow(
 print(f"{total:.2f}")  # 22.95
 ```
 
-Une mise en page verticale (bandeau, slides minutées, bandes de sous-titres
-minutées, pied fixe) sur un mélange d'extraits de narration posés chacun à
+Une mise en page verticale (un bandeau, des diapositives à durée propre, des
+bandes de sous-titres à durée propre, un pied fixe) sur un mélange d'extraits de narration posés chacun à
 son instant :
 
 ```python

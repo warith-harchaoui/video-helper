@@ -575,9 +575,9 @@ vh.images_to_video("frames/f%04d.png", "film.mp4", frame_rate=24,
                    output_frame_rate=30, audio="narration.wav", duration=42.5)
 ```
 
-A slideshow: each slide stays for its duration, a 0.5 s fade leads to the
-next, a slow zoom runs on each, the narration starts after one second and
-a caption PNG shows only between 2.0 s and 4.5 s:
+Each slide of this slideshow stays for its own duration, with a 0.5 s fade
+into the next one and a slow zoom on every slide. The narration starts after
+one second. A caption PNG shows only between 2.0 s and 4.5 s:
 
 ```python
 total = vh.slideshow(
@@ -593,8 +593,8 @@ total = vh.slideshow(
 print(f"{total:.2f}")  # 22.95
 ```
 
-A vertical layout (header, timed slides, timed caption bands, a still
-footer) over a mix of narration excerpts, each placed at its own time:
+A vertical layout (a header, slides with their own durations, caption bands
+with theirs, a still footer) over a mix of narration excerpts, each placed at its own time:
 
 ```python
 vh.mix_audio_tracks(
