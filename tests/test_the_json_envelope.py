@@ -2,7 +2,7 @@
 Every JSON the CLI prints is one envelope, and ``validate`` answers like grep.
 
 The suite settled the contract on 2026-12-28 (see
-:mod:`video_helper.envelope`). ``dimensions``, ``shrink`` and
+:mod:`os_helper.envelope`). ``dimensions``, ``shrink`` and
 ``extract-frames`` print ``{"ok", "data", "error"}``. ``validate`` exits 0
 for a readable video, 1 for one that is not and 2 when the probe itself
 failed: an agent used to read "not a video" and "ffprobe is missing" from the

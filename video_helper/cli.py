@@ -68,13 +68,13 @@ from typing import Any, TypeVar
 
 import click
 import os_helper as osh
+from os_helper import envelope
 
 from . import (
     black_video,
     burn_subtitles,
     compress_video,
     concat_videos,
-    envelope,
     extract_audio_track,
     extract_frames,
     extract_optical_flow,
