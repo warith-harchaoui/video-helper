@@ -35,6 +35,7 @@ signale à l'endroit où il apparaît.
   - [Concaténer](#concaténer)
   - [Incruster une image](#incruster-une-image)
   - [Extraire / muxer l'audio](#extraire--muxer-laudio)
+  - [Monter des images fixes](#monter-des-images-fixes)
   - [Incruster des sous-titres](#incruster-des-sous-titres)
   - [Compresser vers une taille cible](#compresser-vers-une-taille-cible)
   - [Alléger à qualité constante](#alléger-à-qualité-constante)
@@ -587,6 +588,59 @@ vh.mux_audio_video("silent.mp4", "voice.wav", "final.mp4")
 
 Le flux vidéo est copié (sans ré-encodage), rapide et sans perte côté
 vidéo.
+
+`delay=` fait démarrer l'audio plus tard, complété de silence jusqu'à la fin
+de la vidéo (l'audio est ré-encodé, donc `audio_codec="copy"` est refusé) :
+
+```python
+vh.mux_audio_video("silent.mp4", "voice.wav", "final.mp4", delay=1.0)
+```
+
+### Monter des images fixes
+
+Une suite d'images dessinée à 24 i/s, livrée à 30 i/s avec sa narration :
+
+```python
+vh.images_to_video("frames/f%04d.png", "film.mp4", frame_rate=24,
+                   output_frame_rate=30, audio="narration.wav", duration=42.5)
+```
+
+Un diaporama : chaque slide reste sa durée, un fondu de 0,5 s mène à la
+suivante, un zoom lent court sur chacune, la narration démarre après une
+seconde, un sous-titre PNG n'apparaît qu'entre 2,0 s et 4,5 s :
+
+```python
+total = vh.slideshow(
+    [("slide-01.jpg", 6.2), ("slide-02.jpg", 9.75), ("slide-03.jpg", 7.0)],
+    "show.mp4",
+    transition_duration=0.5,
+    zoom=0.04,
+    size=(1080, 1080),
+    audio="narration.wav",
+    audio_delay=1.0,
+    overlays=[("caption-001.png", 2.0, 4.5, 0, 900)],
+)
+print(f"{total:.2f}")  # 22.95
+```
+
+Une mise en page verticale (bandeau, slides minutées, bandes de sous-titres
+minutées, pied fixe) sur un mélange d'extraits de narration posés chacun à
+son instant :
+
+```python
+vh.mix_audio_tracks(
+    [vh.AudioTrack("narration.wav", delay=0.6, start=0.0, end=4.2, tempo=1.1),
+     vh.AudioTrack("narration.wav", delay=6.0, start=4.5, end=9.0, tempo=1.1)],
+    "mix.wav",
+)
+vh.stack_videos(
+    ["header.png", [("s01.png", 6.0), ("s02.png", 5.5)],
+     [("blank.png", 0.6), ("cap-001.png", 3.2)], "footer.png"],
+    "stacked.mp4",
+    audio="mix.wav",
+    duration=11.5,
+)
+```
 
 ### Incruster des sous-titres
 

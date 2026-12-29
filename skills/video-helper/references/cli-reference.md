@@ -63,8 +63,18 @@ resolution from.
 ```bash
 video-helper concat  --inputs IN1 IN2 [IN3 …] --output OUT [--no-reencode] [--frame-rate N]
 video-helper overlay --input IN --image LOGO.png --output OUT \
-                     [--x X] [--y Y] [--scale-width W]
+                     [--x X] [--y Y] [--scale-width W] [--start S] [--end E]
+video-helper images-to-video (--pattern 'frames/f%04d.png' | --image IMG SECONDS …) --output OUT \
+                     [--frame-rate N] [--output-frame-rate N] [--audio A] [--duration S] [--crf 18] [--preset medium]
+video-helper slideshow --slide IMG SECONDS [--slide IMG SECONDS …] --output OUT \
+                     [--transition fade|none|…] [--transition-duration 0.5] [--zoom 0.04] \
+                     [--width W --height H] [--audio A] [--audio-delay S] \
+                     [--overlay PNG START END X Y …] [--crf 18] [--preset slow] [--audio-bitrate 160k]
 ```
+
+`--start` / `--end` limit an overlay to a time window. `slideshow` prints the
+output path then its length in seconds, tab-separated. A transition longer
+than a slide is refused before ffmpeg runs.
 
 `--inputs` takes the clips in playback order; `--inputs a.mp4 --inputs b.mp4`
 is the same thing one flag at a time. Do not mix the two spellings — the
@@ -84,11 +94,12 @@ to a corner regardless of resolution.
 video-helper extract-audio --input IN --output OUT.wav \
                            [--sample-rate 44100] [--channels 2] [--encoding pcm_s16le]
 video-helper mux-audio     --input IN --audio AUDIO --output OUT \
-                           [--audio-codec aac] [--audio-bitrate 192k] [--shortest]
+                           [--audio-codec aac] [--audio-bitrate 192k] [--shortest] [--delay S]
 ```
 
 `mux-audio` replaces / attaches the audio track; `--shortest` ends the result
-with whichever of the two inputs runs out first.
+with whichever of the two inputs runs out first. `--delay` starts the audio S
+seconds in and pads it with silence to the video's length.
 
 To *transform* the extracted audio (resample, mono, trim), hand it to
 `audio-helper` — that is the division of labour in the suite.

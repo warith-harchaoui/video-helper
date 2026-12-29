@@ -436,3 +436,58 @@ def test_crf_and_preset_reach_the_encoder(tmp_path: Path) -> None:
     vh.image_loop_to_video(noisy, 1.0, coarse, crf=45, preset="ultrafast")
     assert Path(fine).stat().st_size > 2 * Path(coarse).stat().st_size
 
+
+
+# ---------------------------------------------------------------------------
+# CLI and HTTP surfaces
+# ---------------------------------------------------------------------------
+
+
+@needs_ffmpeg
+def test_cli_slideshow_and_images_to_video(tmp_path: Path) -> None:
+    from click.testing import CliRunner
+
+    from video_helper.cli import cli
+
+    a, b = _png(tmp_path / "a b.png", RED), _png(tmp_path / "b'c.png", BLUE)
+    out = str(tmp_path / "cli.mp4")
+    result = CliRunner().invoke(cli, ["slideshow", "--slide", a, "0.8", "--slide", b, "1.1",
+                                      "--transition-duration", "0.3",
+                                      "--overlay", a, "0.1", "0.4", "0", "0", "--output", out])
+    assert result.exit_code == 0, result.output
+    assert result.output.strip().endswith("1.900")
+    assert abs(vh.video_duration(out) - 1.9) <= FRAME
+    result = CliRunner().invoke(cli, ["images-to-video", "--image", a, "0.5", "--output", out])
+    assert result.exit_code == 0 and abs(vh.video_duration(out) - 0.5) <= FRAME
+    result = CliRunner().invoke(cli, ["images-to-video", "--output", out])
+    assert result.exit_code == 2 and "either --pattern" in result.output
+
+
+@needs_ffmpeg
+def test_http_slideshow_and_images_to_video(tmp_path: Path) -> None:
+    pytest.importorskip("fastapi")
+    from fastapi.testclient import TestClient
+
+    from video_helper.api import app
+
+    client = TestClient(app)
+    a, b = _png(tmp_path / "a.png", RED), _png(tmp_path / "b.png", BLUE)
+
+    def files(*paths: str) -> list:
+        return [("files", (Path(p).name, Path(p).read_bytes(), "image/png")) for p in paths]
+
+    reply = client.post("/slideshow", files=files(a, b) + [
+        ("overlays", ("o.png", Path(a).read_bytes(), "image/png"))],
+        data={"durations": "0.8, 1.2", "transition_duration": "0.3",
+              "overlay_windows": "[[0.1, 0.5, 0, 0]]"})
+    assert reply.status_code == 200, reply.text
+    got = tmp_path / "got.mp4"
+    got.write_bytes(reply.content)
+    assert abs(vh.video_duration(str(got)) - 2.0) <= FRAME
+    reply = client.post("/slideshow", files=files(a, b), data={"durations": "1"})
+    assert reply.status_code == 400 and "1 values for 2 files" in reply.text
+    reply = client.post("/slideshow", files=files(a, b),
+                        data={"durations": "1, 0.2", "transition_duration": "0.5"})
+    assert reply.status_code == 400 and "longer than slide 2" in reply.text
+    reply = client.post("/images-to-video", files=files(a), data={"durations": "0.7"})
+    assert reply.status_code == 200, reply.text
