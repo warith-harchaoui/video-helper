@@ -9,7 +9,7 @@
 # The os-helper pin is kept in lock-step with the release tag below.
 
 # --- Suite dependency -----------------------------------------------------
-os-helper>=4.4.0
+os-helper>=5.1.0
 # --- Core runtime ---------------------------------------------------------
 click>=8.1
 opencv-python>=4.10.0.84

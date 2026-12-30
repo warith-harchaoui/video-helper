@@ -33,12 +33,11 @@ Warith Harchaoui, Ph.D. — https://linkedin.com/in/warith-harchaoui/
 from __future__ import annotations
 
 import contextlib
-import fcntl
 import functools
 import json
 import logging
+import math
 import os
-import platform
 import re
 import shutil
 import subprocess
@@ -61,10 +60,9 @@ if TYPE_CHECKING:  # pragma: no cover — types only, never executed at runtime
 
 logger = logging.getLogger(__name__)
 
-# Logging goes through os-helper (``osh.info/warning/error/debug``), the shared
-# logging surface for the AI Helpers suite. It respects ``osh.verbosity(...)``
-# so the embedding application controls output from one place — no bare
-# ``print`` and no per-module stdlib logger (rule 6).
+# A module logger, never a bare ``print``. Handlers and levels belong to the
+# entry point (``osh.init_logging`` in the CLI), so an embedding application
+# controls output from one place.
 
 # File extensions we accept as "video". Kept as a plain list (not a set) so
 # error messages can show a stable, human-ordered list; membership tests are
@@ -626,13 +624,11 @@ def _ffmpeg_serialize() -> Iterator[None]:
     context manager has released it — see :data:`_FFMPEG_LOCK_PATH`'s docstring for why a
     cross-process lock, not a semaphore, is required here.
     """
-    os.makedirs(os.path.dirname(_FFMPEG_LOCK_PATH) or ".", exist_ok=True)
-    with open(_FFMPEG_LOCK_PATH, "a+") as fh:
-        fcntl.flock(fh.fileno(), fcntl.LOCK_EX)
-        try:
-            yield
-        finally:
-            fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
+    # ``osh.file_lock`` creates the folder and the file, takes ``flock`` on
+    # POSIX or ``msvcrt.locking`` on Windows, and polls every 0.2 to 0.6 s
+    # until the lock is free. Closing the file at the end releases it.
+    with osh.file_lock(_FFMPEG_LOCK_PATH, wait_s=math.inf):
+        yield
 
 
 @functools.cache
@@ -656,16 +652,15 @@ def _ffmpeg_listing(flag: str) -> str:
     str
         ffmpeg's stdout, or ``""``.
     """
-    if shutil.which("ffmpeg") is None:
+    if osh.which("ffmpeg") is None:
         return ""
     try:
-        return subprocess.run(
+        return osh.system(
             ["ffmpeg", "-hide_banner", flag],
-            capture_output=True,
-            text=True,
-            check=False,
+            check_exitcode=False,
             timeout=10,
-        ).stdout
+            log=False,
+        )["out"]
     except (OSError, subprocess.SubprocessError):
         return ""
 
@@ -683,7 +678,7 @@ def hw_vcodec(software: str, hardware: str) -> str:
     Darwin, or the named hardware encoder is unlisted, so a probe hiccup degrades to the slower,
     always-available path rather than raising.
     """
-    if platform.system().lower() != "darwin":
+    if not osh.macos():
         return software
     return hardware if hardware in _ffmpeg_listing("-encoders") else software
 
@@ -936,10 +931,9 @@ def _resolve_hwaccel(hwaccel: str | None) -> str | None:
     if hwaccel != "auto":
         return hwaccel
     supported = _ffmpeg_listing("-hwaccels")
-    system = platform.system().lower()
-    if system == "darwin" and "videotoolbox" in supported:
+    if osh.macos() and "videotoolbox" in supported:
         return "videotoolbox"
-    if "cuda" in supported and shutil.which("nvidia-smi") is not None:
+    if "cuda" in supported and osh.which("nvidia-smi") is not None:
         return "cuda"
     if "qsv" in supported:
         return "qsv"
@@ -1006,7 +1000,7 @@ def _choose_backend(
     # backup when PyAV is missing; VidGear last because it has no real seek.
     if _have_pyav():
         return "pyav"
-    if shutil.which("ffmpeg") is not None:
+    if osh.which("ffmpeg") is not None:
         return "ffmpeg-pipe"
     return "vidgear"
 
@@ -2025,7 +2019,7 @@ def extract_frames(
             http_headers=http_headers,
         )
     elif chosen == "ffmpeg-pipe":
-        if shutil.which("ffmpeg") is None:
+        if osh.which("ffmpeg") is None:
             raise RuntimeError("backend='ffmpeg-pipe' requires ffmpeg on PATH")
         if sparse:
             raise ValueError(
@@ -3105,7 +3099,7 @@ def shrink_video(
         if kept is None:
             logger.info(f"shrink_video kept the original ({last.get('reason')}):\n\t{input_video}")
             return {**report, "decision": "kept", **last}
-        os.makedirs(osh.folder_name_ext(osh.relative2absolute_path(output_video))[0], exist_ok=True)
+        osh.make_directory(osh.folder_name_ext(osh.relative2absolute_path(output_video))[0])
         shutil.move(best_path, output_video)
     logger.info(
         f"Video file shrunk to {kept['ratio']:.0%} at VMAF {kept['vmaf']}:\n\t{output_video}"

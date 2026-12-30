@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **The library loads on Windows.** `video_helper.main` imported `fcntl` at its top, so its first use on Windows raised `ModuleNotFoundError`. The encode lock now comes from `osh.file_lock`, which takes `msvcrt.locking` where `fcntl` does not exist. A pass that waits for the lock checks it again every 0.2 to 0.6 s.
+- **Model checksums, program lookups and the ffmpeg build probes go through os-helper** (`sha256_file`, `which`, `system(log=False)`, `macos`). os-helper 5.1.0 is the new minimum. The command line and the MCP server send warnings to stderr with the name of their module, so standard output keeps the JSON alone. The HTTP API logs a temporary folder it fails to remove.
 - **mypy checks `video_helper` in the pre-push gate and in CI.** The package now passes with the table in `pyproject.toml`, which targets Python 3.12 because NumPy 2.5 ships stubs that mypy parses only from that version. The lazy public names of `video_helper` are declared for type checkers too, so `vh.extract_frames` has its real signature. A parameter that defaults to `None` is now typed to accept it, such as `int | None` or `str | None`. `extract_optical_flow` takes its three choices as `Literal` values.
 
 ## [2.12.0] - 2026-12-29

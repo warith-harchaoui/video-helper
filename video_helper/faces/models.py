@@ -20,14 +20,13 @@ each model in this order:
 If every source fails the caller gets ``None`` and is expected to degrade
 gracefully (e.g. the ASD stack falls back to the zero-weight lip-motion proxy).
 
-Everything is logged through ``os_helper`` (``osh.info/warning/error``); files
+Everything is logged through the module logger (``logging.getLogger(__name__)``); files
 land under ``~/.cache/ai-helpers/models/`` (override with
 ``VIDEO_HELPER_MODEL_DIR``).
 """
 
 from __future__ import annotations
 
-import hashlib
 import logging
 import os
 from dataclasses import dataclass, field
@@ -115,11 +114,7 @@ def _verify(path: str, sha256: str) -> bool:
     """Return True if ``path`` matches ``sha256`` (or no digest was pinned)."""
     if not sha256:
         return True
-    h = hashlib.sha256()
-    with open(path, "rb") as fh:
-        for block in iter(lambda: fh.read(1 << 20), b""):
-            h.update(block)
-    ok = h.hexdigest() == sha256
+    ok = osh.sha256_file(path) == sha256
     if not ok:
         logger.warning(f"faces.models: checksum mismatch for {os.path.basename(path)}")
     return ok

@@ -30,7 +30,6 @@ output folder before uploading.
 
 from __future__ import annotations
 
-import hashlib
 import logging
 import os
 
@@ -47,14 +46,6 @@ UPSTREAMS: dict[str, str] = {
     "sface": REGISTRY["sface"].upstreams[0],
     # "light-asd": "<your PyTorch checkpoint, dropped in manually>",
 }
-
-
-def _sha256(path: str) -> str:
-    h = hashlib.sha256()
-    with open(path, "rb") as fh:
-        for block in iter(lambda: fh.read(1 << 20), b""):
-            h.update(block)
-    return h.hexdigest()
 
 
 @click.command(context_settings={"help_option_names": ["-h", "--help"]})
@@ -106,7 +97,7 @@ def main(out: str, allow_hf: bool) -> None:
         dest = osh.join(out, spec.filename)
         logger.info(f"{name}: fetching {url}")
         osh.download_file(url, dest, check_url=False)
-        digests[name] = _sha256(dest)
+        digests[name] = osh.sha256_file(dest)
 
     logger.info("Seeded mirror. SHA-256 digests (paste into faces/models.py to pin integrity):")
     for name, digest in digests.items():

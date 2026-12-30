@@ -221,16 +221,14 @@ def test_api_returns_ffmpeg_reason(tmp_path) -> None:
 
 def test_build_listings_spawn_ffmpeg_once_with_a_timeout(monkeypatch) -> None:
     calls: list[tuple] = []
+    listing = " V....D hevc_videotoolbox  VideoToolbox H.265\n videotoolbox\n libvmaf\n"
 
-    class _Done:
-        stdout = " V....D hevc_videotoolbox  VideoToolbox H.265\n videotoolbox\n libvmaf\n"
+    def fake_system(cmd, **kwargs):
+        calls.append((tuple(cmd), kwargs.get("timeout"), kwargs.get("log")))
+        return {"out": listing, "err": "", "code": 0}
 
-    def fake_run(cmd, **kwargs):
-        calls.append((tuple(cmd), kwargs.get("timeout")))
-        return _Done()
-
-    monkeypatch.setattr(main_mod.shutil, "which", lambda name: name)
-    monkeypatch.setattr(main_mod.subprocess, "run", fake_run)
+    monkeypatch.setattr(main_mod.osh, "which", lambda name: name)
+    monkeypatch.setattr(main_mod.osh, "system", fake_system)
     main_mod._ffmpeg_listing.cache_clear()
     try:
         for _ in range(3):
@@ -239,6 +237,8 @@ def test_build_listings_spawn_ffmpeg_once_with_a_timeout(monkeypatch) -> None:
             main_mod.hw_vcodec("libx265", "hevc_videotoolbox")
     finally:
         main_mod._ffmpeg_listing.cache_clear()
-    flags = sorted(cmd[-1] for cmd, _ in calls)
+    flags = sorted(cmd[-1] for cmd, _, _ in calls)
     assert flags in (["-filters", "-hwaccels"], ["-encoders", "-filters", "-hwaccels"])
-    assert all(t is not None and t > 0 for _, t in calls)
+    assert all(t is not None and t > 0 for _, t, _ in calls)
+    # The probe repeats per flag and per process: it stays out of the log.
+    assert all(log is False for _, _, log in calls)
