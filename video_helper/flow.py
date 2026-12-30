@@ -163,7 +163,7 @@ def _farneback_flow(prev_gray: np.ndarray, gray: np.ndarray) -> np.ndarray:
     # tuned per-use-case (users who need different behaviour should call
     # cv2 directly).
     # The stubs demand a `flow` array; None is the documented "allocate for me".
-    return cv2.calcOpticalFlowFarneback(  # type: ignore[call-overload]
+    return cv2.calcOpticalFlowFarneback(  # type: ignore[call-overload, unused-ignore]
         prev_gray, gray, None, 0.5, 3, 15, 3, 5, 1.2, 0
     )
 
@@ -726,7 +726,7 @@ def _flow_to_bgr(vx: np.ndarray, vy: np.ndarray) -> np.ndarray:
     hsv = np.zeros((*vx.shape, 3), dtype=np.uint8)
     hsv[..., 0] = ang * (90.0 / np.pi)  # radians -> OpenCV's 0-179 hue range
     hsv[..., 1] = 255
-    hsv[..., 2] = cv2.normalize(mag, None, 0, 255, cv2.NORM_MINMAX)  # type: ignore[call-overload]
+    hsv[..., 2] = cv2.normalize(mag, None, 0, 255, cv2.NORM_MINMAX)  # type: ignore[call-overload, unused-ignore]
     return cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR)
 
 
@@ -840,7 +840,7 @@ def extract_optical_flow(
 
     fi, bi, _ = osh.folder_name_ext(input_video)
     if output_path is None or osh.emptystring(output_path):
-        output_path = osh.join([fi, bi + "-flow.mp4"])
+        output_path = osh.join(fi, bi + "-flow.mp4")
     _, _, output_ext = osh.folder_name_ext(output_path)
 
     if not overwrite and osh.file_exists(output_path):

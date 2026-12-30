@@ -450,7 +450,7 @@ def vtt2srt(vtt_file_path: str, srt_file_path: str | None = None) -> str:
     # `srt2vtt` reassigns its parameter the same way and would report the same;
     # this module is new, so it starts clean.
     destination = (
-        osh.join([folder, stem + ".srt"]) if osh.emptystring(srt_file_path) else str(srt_file_path)
+        osh.join(folder, stem + ".srt") if osh.emptystring(srt_file_path) else str(srt_file_path)
     )
 
     cues = parse(Path(vtt_file_path).read_text(encoding="utf-8"))

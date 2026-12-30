@@ -180,9 +180,9 @@ def srt2vtt(
 
     folder, stem, _ = osh.folder_name_ext(srt_file_path)
     if vtt_file_path is None or osh.emptystring(vtt_file_path):
-        vtt_file_path = osh.join([folder, stem + ".vtt"])
+        vtt_file_path = osh.join(folder, stem + ".vtt")
     if css_file_path is None or osh.emptystring(css_file_path):
-        css_file_path = osh.join([folder, stem + ".css"])
+        css_file_path = osh.join(folder, stem + ".css")
 
     _generate_css_from_colors(unique_colors, css_file_path)
 
@@ -268,7 +268,7 @@ def _refuse_output_over_input(output_path: str | None, inputs: list[str]) -> Non
     Traceback (most recent call last):
     ValueError: a.mp4 is both an input and the output; refusing to overwrite a source file
     """
-    if osh.emptystring(output_path):
+    if output_path is None or osh.emptystring(output_path):
         # Not yet settled: the caller left the destination to the function,
         # which derives it from the input's name. `compress_video` is the one
         # writer here that allows it, and calling this guard before that
@@ -2106,14 +2106,14 @@ def dump_frames(frames_list: list[np.ndarray], output_movie: str, fps: int = 30)
 
     with osh.temporary_folder() as temp_folder:
         try:
-            frame_pattern = osh.join([temp_folder, "frame_%09d.png"])
+            frame_pattern = osh.join(temp_folder, "frame_%09d.png")
             for i, frame in enumerate(frames_list):
                 frame_path = frame_pattern % i
                 # cv2.imwrite expects BGR natively — no color conversion needed,
                 # frames_list is already BGR per this function's documented contract.
                 cv2.imwrite(frame_path, frame)
 
-            temp_movie = osh.join([temp_folder, "temp_movie.mp4"])
+            temp_movie = osh.join(temp_folder, "temp_movie.mp4")
             _run(ffmpeg.input(frame_pattern, framerate=fps).output(temp_movie))
 
             if output_ext.lower() != "mp4":

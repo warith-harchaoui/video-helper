@@ -807,7 +807,11 @@ def slideshow_route(
                 status_code=400,
                 detail=f"overlay_windows: {len(windows)} windows for {len(overlay_files)} overlays",
             )
-        timed = [(png, *window) for png, window in zip(overlay_files, windows, strict=True)]
+        # json.loads gives Any: the cast states the (png, start, end, x, y) shape.
+        timed = [
+            cast(tuple[str, float, float, int | str, int | str], (png, *window))
+            for png, window in zip(overlay_files, windows, strict=True)
+        ]
         track = _spool_many([audio], tmp, "audio", ".wav")[0] if audio is not None else None
         dst = tmp / f"slideshow.{output_format.lstrip('.')}"
         slideshow(
