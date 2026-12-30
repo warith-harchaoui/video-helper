@@ -152,7 +152,9 @@ def _generate_css_from_colors(color_codes: set[str], css_file_path: str) -> None
     logger.info(f"CSS file generated: {css_file_path}")
 
 
-def srt2vtt(srt_file_path: str, vtt_file_path: str = None, css_file_path: str = None) -> None:
+def srt2vtt(
+    srt_file_path: str, vtt_file_path: str | None = None, css_file_path: str | None = None
+) -> None:
     """
     Convert an SRT subtitle file to WebVTT, preserving font colors and emitting a companion CSS file.
 
@@ -179,9 +181,9 @@ def srt2vtt(srt_file_path: str, vtt_file_path: str = None, css_file_path: str = 
     unique_colors = extract_unique_colors(srt_file_path)
 
     folder, stem, _ = osh.folder_name_ext(srt_file_path)
-    if osh.emptystring(vtt_file_path):
+    if vtt_file_path is None or osh.emptystring(vtt_file_path):
         vtt_file_path = osh.join([folder, stem + ".vtt"])
-    if osh.emptystring(css_file_path):
+    if css_file_path is None or osh.emptystring(css_file_path):
         css_file_path = osh.join([folder, stem + ".css"])
 
     _generate_css_from_colors(unique_colors, css_file_path)
@@ -229,7 +231,7 @@ def srt2vtt(srt_file_path: str, vtt_file_path: str = None, css_file_path: str = 
     logger.info(f"WebVTT saved: {vtt_file_path}")
 
 
-def _refuse_output_over_input(output_path: str, inputs: list[str]) -> None:
+def _refuse_output_over_input(output_path: str | None, inputs: list[str]) -> None:
     """Refuse a destination that is also one of the sources.
 
     Every writer here hands ffmpeg ``overwrite_output=True``, so pointing the
@@ -250,8 +252,8 @@ def _refuse_output_over_input(output_path: str, inputs: list[str]) -> None:
 
     Parameters
     ----------
-    output_path : str
-        The destination about to be written.
+    output_path : str or None
+        The destination about to be written; None means not yet derived.
     inputs : list of str
         Every path this operation reads.
 
@@ -444,6 +446,8 @@ def _probe_video(video_file: str, http_headers: dict | None = None) -> dict:
         )
     duration = None
     for raw in (video.get("duration"), fmt.get("duration")):
+        if raw is None:
+            continue
         try:
             duration = float(raw)
         except (TypeError, ValueError):
@@ -737,7 +741,7 @@ def video_converter(
 
     # Extract folder and file extension details
     fi, bi, input_ext = osh.folder_name_ext(input_video)
-    if osh.emptystring(output_video):
+    if output_video is None or osh.emptystring(output_video):
         output_video = osh.join(fi, bi + "-converted" + "." + input_ext)
 
     fo, bo, output_ext = osh.folder_name_ext(output_video)
@@ -826,7 +830,7 @@ def video_converter(
         stream = ffmpeg.input(temp_input)
 
         # Dictionary to store ffmpeg options
-        ffmpeg_options = {}
+        ffmpeg_options: dict[str, object] = {}
 
         # Set the frame rate if specified
         if frame_rate:
@@ -1221,7 +1225,9 @@ def _apply_output_transform(
         interp = cv2.INTER_AREA if scale < 1.0 else cv2.INTER_LINEAR
         return cv2.resize(frame, (output_width, new_h), interpolation=interp)
 
-    # output_height is not None
+    # Only the height is set: both-None returned at the top.
+    if output_height is None:
+        return frame
     scale = output_height / h
     new_w = max(1, int(round(w * scale)))
     interp = cv2.INTER_AREA if scale < 1.0 else cv2.INTER_LINEAR
@@ -1338,6 +1344,8 @@ def _extract_via_pyav(
                 return -1
             # PTS is in stream time-base units; scale to seconds then to a
             # frame index at the stream's frame rate.
+            if stream.time_base is None:
+                return -1
             return int(round(float(frame.pts * stream.time_base) * frame_rate))
 
         if sparse_indices is not None and len(sparse_indices) > 0:
@@ -1411,10 +1419,14 @@ def _extract_via_ffmpeg_pipe(
 
     frame_size = width * height * 3
     proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    # Both pipes exist because Popen was asked for them; the locals tell the checker.
+    if proc.stdout is None or proc.stderr is None:
+        raise RuntimeError("ffmpeg pipes were not created")
+    stdout, stderr = proc.stdout, proc.stderr
     delivered = 0
     try:
         while True:
-            raw = proc.stdout.read(frame_size)
+            raw = stdout.read(frame_size)
             if not raw or len(raw) < frame_size:
                 break
             yield np.frombuffer(raw, dtype=np.uint8).reshape((height, width, 3)).copy()
@@ -1425,7 +1437,7 @@ def _extract_via_ffmpeg_pipe(
         # frame sequence for the whole one.
         proc.wait()
         if proc.returncode != 0:
-            err = proc.stderr.read().decode("utf-8", errors="replace").strip()
+            err = stderr.read().decode("utf-8", errors="replace").strip()
             raise RuntimeError(
                 f"ffmpeg exited with code {proc.returncode} after {delivered} frame(s) "
                 f"of {video_path!r}: {err[-800:] or '(no stderr)'}"
@@ -1439,7 +1451,7 @@ def _extract_via_ffmpeg_pipe(
                 proc.kill()
                 proc.wait()
         # Drain stderr for diagnostics.
-        err = proc.stderr.read().decode("utf-8", errors="replace").strip()
+        err = stderr.read().decode("utf-8", errors="replace").strip()
         if err and proc.returncode not in (0, None):
             logger.warning("ffmpeg stderr: %s", err)
 
@@ -2392,7 +2404,7 @@ def compress_video(
     assert is_valid_video_file(input_video), f"Input video file not okay:\n\t{input_video}"
 
     fi, bi, input_ext = osh.folder_name_ext(input_video)
-    if osh.emptystring(output_video):
+    if output_video is None or osh.emptystring(output_video):
         output_video = osh.join(fi, bi + "-compressed.mp4")
     fo, bo, output_ext = osh.folder_name_ext(output_video)
     if osh.emptystring(output_ext):
@@ -3019,7 +3031,7 @@ def shrink_video(
         raise RuntimeError("this ffmpeg build has no libvmaf filter; shrink_video needs it")
 
     fi, bi, _ = osh.folder_name_ext(input_video)
-    if osh.emptystring(output_video):
+    if output_video is None or osh.emptystring(output_video):
         output_video = osh.join(fi, bi + "-shrunk.mp4")
     _, _, output_ext = osh.folder_name_ext(output_video)
     if output_ext.lower().lstrip(".") not in ("mp4", "m4v", "mov"):
@@ -3164,8 +3176,8 @@ def image_loop_to_video(
     duration: float,
     output_video: str,
     frame_rate: int = 30,
-    width: int = None,
-    height: int = None,
+    width: int | None = None,
+    height: int | None = None,
     *,
     crf: int = 20,
     preset: str = "medium",
@@ -3246,7 +3258,7 @@ def concat_videos(
     input_videos: list[str],
     output_video: str,
     reencode: bool = True,
-    frame_rate: int = None,
+    frame_rate: int | None = None,
     *,
     crf: int = 20,
     preset: str = "medium",
@@ -3325,7 +3337,7 @@ def overlay_image(
     output_video: str,
     x: str = "0",
     y: str = "0",
-    scale_width: int = None,
+    scale_width: int | None = None,
     start: float | None = None,
     end: float | None = None,
     *,
@@ -3524,7 +3536,7 @@ def mux_audio_video(
     in_v = ffmpeg.input(input_video)
     in_a = ffmpeg.input(input_audio)
     audio = in_a.audio
-    out_kwargs = {"vcodec": "copy", "acodec": audio_codec}
+    out_kwargs: dict[str, str | None] = {"vcodec": "copy", "acodec": audio_codec}
     if delay is not None:
         # Imported here: compose imports this module, so a top-level import loops.
         from .compose import _check_seconds, _delayed, _seconds_text
@@ -3546,7 +3558,7 @@ def burn_subtitles(
     input_video: str,
     subtitles_file: str,
     output_video: str,
-    force_style: str = None,
+    force_style: str | None = None,
     *,
     crf: int = 20,
     preset: str = "medium",

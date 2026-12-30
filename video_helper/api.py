@@ -56,6 +56,7 @@ from contextlib import contextmanager
 from importlib.metadata import PackageNotFoundError
 from importlib.metadata import version as _pkg_version
 from pathlib import Path
+from typing import Literal, cast
 
 try:
     from fastapi import BackgroundTasks, FastAPI, File, Form, HTTPException, UploadFile
@@ -1126,9 +1127,10 @@ def extract_flow_route(
             extract_optical_flow(
                 input_video=str(src),
                 output_path=str(dst),
-                method=method,
-                dis_preset=dis_preset,
-                raft_variant=raft_variant,
+                # Validated against these exact values just above.
+                method=cast("Literal['dis', 'farneback', 'raft']", method),
+                dis_preset=cast("Literal['ultrafast', 'fast', 'medium']", dis_preset),
+                raft_variant=cast("Literal['small', 'large']", raft_variant),
                 device=device,
                 clip_flow=clip_flow,
                 start_instant=start,

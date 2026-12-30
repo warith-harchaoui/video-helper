@@ -68,7 +68,7 @@ import functools
 import os
 import sys
 from collections.abc import Callable
-from typing import Any, TypeVar
+from typing import Any, Literal, TypeVar, cast
 
 import click
 import os_helper as osh
@@ -667,7 +667,7 @@ def slideshow_cmd(
         transition=transition,
         transition_duration=transition_duration,
         zoom=zoom,
-        size=(width, height) if width is not None else None,
+        size=(width, height) if width is not None and height is not None else None,
         frame_rate=frame_rate,
         audio=audio,
         audio_delay=audio_delay,
@@ -1048,9 +1048,10 @@ def extract_flow_cmd(
     result = extract_optical_flow(
         input_video=input_,
         output_path=output,
-        method=method,
-        dis_preset=dis_preset,
-        raft_variant=raft_variant,
+        # click.Choice has already limited these three to the Literal values.
+        method=cast("Literal['dis', 'farneback', 'raft']", method),
+        dis_preset=cast("Literal['ultrafast', 'fast', 'medium']", dis_preset),
+        raft_variant=cast("Literal['small', 'large']", raft_variant),
         device=device,
         clip_flow=clip_flow,
         start_instant=start,

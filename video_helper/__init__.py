@@ -34,6 +34,7 @@ Warith Harchaoui, Ph.D. — https://linkedin.com/in/warith-harchaoui/
 """
 
 import os as _os
+from typing import TYPE_CHECKING
 
 # Enable Apple-Silicon MPS with a CPU fallback for the few ops lacking an MPS kernel (the
 # faces/Light-ASD ``max_pool3d``, some RNNs). Must be set BEFORE torch is first imported, so it
@@ -64,6 +65,43 @@ from .subtitles import (
     write_srt,
     write_vtt,
 )
+
+if TYPE_CHECKING:
+    # Static view of the lazy names below: type checkers see the real
+    # signatures, while the runtime still imports each module on first use.
+    from .compose import (
+        AudioTrack,
+        concat_manifest,
+        images_to_video,
+        mix_audio_tracks,
+        slideshow,
+        stack_videos,
+    )
+    from .flow import extract_optical_flow, iter_frame_optical_flow, resize_flow
+    from .main import (
+        FfmpegError,
+        black_video,
+        burn_subtitles,
+        compress_video,
+        concat_videos,
+        dump_frames,
+        extract_audio_track,
+        extract_frames,
+        extract_unique_colors,
+        extract_video_chunk,
+        has_libvmaf,
+        hw_vcodec,
+        image_loop_to_video,
+        is_valid_video_file,
+        mux_audio_video,
+        overlay_image,
+        shrink_video,
+        srt2vtt,
+        video_converter,
+        video_dimensions,
+        video_duration,
+        vmaf_score,
+    )
 
 #: Which module each remaining public name lives in, resolved on first use.
 #:

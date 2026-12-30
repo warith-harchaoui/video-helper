@@ -83,7 +83,7 @@ mcp = [
 # `dev` keeps the bar low for CI — pytest + httpx (for FastAPI TestClient)
 # + api/mcp so smoke tests exercise every surface. click needs no entry here:
 # it is a core dependency now that the CLI is no longer optional.
-dev = ["pytest>=8", "pytest-timeout>=2.3", "av>=12", "httpx>=0.27", "fastapi>=0.111", "python-multipart>=0.0.9", "fastmcp>=3.4; python_version < '3.11'", "fastmcp>=4.0; python_version >= '3.11'"]
+dev = ["pytest>=8", "pytest-timeout>=2.3", "av>=12", "httpx>=0.27", "fastapi>=0.111", "python-multipart>=0.0.9", "fastmcp>=3.4; python_version < '3.11'", "fastmcp>=4.0; python_version >= '3.11'", "mypy>=1.10"]
 
 [project.scripts]
 # The command line. One implementation (click), no library name in the command.
@@ -105,6 +105,18 @@ exclude = ["tests*", "assets*"]
 # wheels that contained none of them.
 [tool.setuptools.package-data]
 "video_helper" = ["locales/*/LC_MESSAGES/*.po", "locales/*/LC_MESSAGES/*.mo"]
+
+[tool.mypy]
+# The pre-push gate and CI run `mypy video_helper` with this table. It targets
+# 3.12, above the 3.10 floor: NumPy 2.5 writes its stubs in PEP 695 syntax,
+# which mypy parses only for 3.12 or later, and a stub syntax error cannot be
+# silenced. The "Floor" CI job installs and imports on 3.10 instead.
+python_version = "3.12"
+# One platform for every runner: without it, Windows CI reads fcntl as
+# missing and macOS reads msvcrt as missing, so no verdict holds on both.
+platform = "linux"
+ignore_missing_imports = true
+warn_unused_ignores = true
 
 [tool.ruff]
 line-length = 100

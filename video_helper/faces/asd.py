@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import logging
 import os
+from typing import Any
 
 import numpy as np
 
@@ -116,9 +117,10 @@ class LightASD(ASDEngine):
     name = "light-asd"
 
     def __init__(self) -> None:
-        self._net = None
+        # The torch module and device are imported lazily, hence Any.
+        self._net: Any = None
         self._checked = False
-        self._device = None  # torch.device, resolved on first load
+        self._device: Any = None  # torch.device, resolved on first load
 
     @staticmethod
     def _pick_device():

@@ -683,6 +683,8 @@ def _slide_stream(
     """
     stream = ffmpeg.input(path, loop=1, framerate=frame_rate, t=_seconds_text(seconds)).video
     if zoom:
+        if size is None:
+            raise ValueError("a zoom needs the output size")
         # zoompan on a large still rendered smaller keeps the slow zoom free of
         # the one-pixel jitter it shows at native size.
         frames = int(seconds * frame_rate)
@@ -970,7 +972,7 @@ def stack_videos(
     audio_path = _check_file(audio, "audio") if audio is not None else None
 
     # Normalise each part to ("still" | "video" | "timed", payload, first file).
-    parts: list[tuple[str, object, str]] = []
+    parts: list[tuple[str, str | Sequence[TimedStill], str]] = []
     lengths: list[float] = []
     for index, part in enumerate(inputs, 1):
         if isinstance(part, (str, os.PathLike)):
@@ -1009,7 +1011,7 @@ def stack_videos(
                 stream = ffmpeg.input(payload, loop=1, framerate=frame_rate).video
                 stream = stream.filter("fps", frame_rate)
             else:
-                if kind == "video":
+                if isinstance(payload, str):  # kind == "video"
                     stream = ffmpeg.input(payload).video
                 else:
                     stream = _timed_stills_input(payload, folder, f"part-{index}.txt")

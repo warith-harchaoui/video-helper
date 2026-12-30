@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
+from typing import Any
 
 import numpy as np
 
@@ -60,7 +61,8 @@ class FaceDetector:
     def __init__(self, *, score_threshold: float = 0.6, min_size: int = 40) -> None:
         self.score_threshold = score_threshold
         self.min_size = min_size
-        self._det = None
+        # cv2.FaceDetectorYN, imported on first use, hence Any.
+        self._det: Any = None
         self._model_path: str | None = None
 
     def _ensure(self) -> bool:

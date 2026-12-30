@@ -139,7 +139,8 @@ def _dis_flow(
     numpy.ndarray
         Flow field ``(H, W, 2)`` float32, channels ``[vx, vy]``.
     """
-    return estimator.calc(prev_gray, gray, None)
+    # cv2's stubs type `flow` as required; None is the documented "allocate for me".
+    return estimator.calc(prev_gray, gray, None)  # type: ignore[call-overload]
 
 
 def _farneback_flow(prev_gray: np.ndarray, gray: np.ndarray) -> np.ndarray:
@@ -161,7 +162,10 @@ def _farneback_flow(prev_gray: np.ndarray, gray: np.ndarray) -> np.ndarray:
     # calcOpticalFlowFarneback — a reasonable general-purpose setting, not
     # tuned per-use-case (users who need different behaviour should call
     # cv2 directly).
-    return cv2.calcOpticalFlowFarneback(prev_gray, gray, None, 0.5, 3, 15, 3, 5, 1.2, 0)
+    # The stubs demand a `flow` array; None is the documented "allocate for me".
+    return cv2.calcOpticalFlowFarneback(  # type: ignore[call-overload]
+        prev_gray, gray, None, 0.5, 3, 15, 3, 5, 1.2, 0
+    )
 
 
 def _pad_to_multiple(frame: np.ndarray, multiple: int) -> tuple[np.ndarray, int, int]:
@@ -309,7 +313,7 @@ def _wavelet_resize_channel(
     import pywt  # lazy — only needed when a resize is actually requested
 
     lo, hi = float(channel.min()), float(channel.max())
-    cur = channel.astype(np.float64)
+    cur: np.ndarray = channel.astype(np.float64)
     cur_h, cur_w = cur.shape
 
     while cur_h >= 2 * target_h and cur_w >= 2 * target_w and cur_h > 1 and cur_w > 1:
@@ -632,7 +636,10 @@ def iter_frame_optical_flow(
     dis_estimator: cv2.DISOpticalFlow | None = None
     raft_estimator: _RaftFlowEstimator | None = None
     if method == "dis":
-        dis_estimator = cv2.DISOpticalFlow_create(_dis_preset_flag(dis_preset))
+        # The stubs omit this legacy factory; it exists in every OpenCV build we support.
+        dis_estimator = cv2.DISOpticalFlow_create(  # type: ignore[attr-defined]
+            _dis_preset_flag(dis_preset)
+        )
     elif method == "raft":
         if not _have_torchvision():
             raise ImportError(
@@ -656,6 +663,8 @@ def iter_frame_optical_flow(
             padded, orig_h, orig_w = _pad_to_multiple(frame, 8)
             if prev_bgr_padded is None:
                 out[..., -2:] = 0.0
+            elif raft_estimator is None:
+                raise RuntimeError("the RAFT estimator was not built")
             else:
                 flow = raft_estimator.flow(prev_bgr_padded, padded)
                 flow = _unpad_flow(flow, orig_h, orig_w)
@@ -668,6 +677,8 @@ def iter_frame_optical_flow(
                 out[..., -2:] = 0.0
             else:
                 if method == "dis":
+                    if dis_estimator is None:
+                        raise RuntimeError("the DIS estimator was not built")
                     flow = _dis_flow(prev_gray, gray, dis_estimator)
                 else:  # "farneback"
                     flow = _farneback_flow(prev_gray, gray)
@@ -678,7 +689,7 @@ def iter_frame_optical_flow(
         if clip_flow is not None:
             np.clip(out[..., -2:], -clip_flow, clip_flow, out=out[..., -2:])
 
-        if output_width is not None:
+        if output_width is not None and output_height is not None:
             img = cv2.resize(
                 out[..., :-2], (output_width, output_height), interpolation=cv2.INTER_LINEAR
             )
@@ -715,7 +726,7 @@ def _flow_to_bgr(vx: np.ndarray, vy: np.ndarray) -> np.ndarray:
     hsv = np.zeros((*vx.shape, 3), dtype=np.uint8)
     hsv[..., 0] = ang * (90.0 / np.pi)  # radians -> OpenCV's 0-179 hue range
     hsv[..., 1] = 255
-    hsv[..., 2] = cv2.normalize(mag, None, 0, 255, cv2.NORM_MINMAX)
+    hsv[..., 2] = cv2.normalize(mag, None, 0, 255, cv2.NORM_MINMAX)  # type: ignore[call-overload]
     return cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR)
 
 
@@ -828,7 +839,7 @@ def extract_optical_flow(
     assert is_valid_video_file(input_video), f"Input video file not okay:\n\t{input_video}"
 
     fi, bi, _ = osh.folder_name_ext(input_video)
-    if osh.emptystring(output_path):
+    if output_path is None or osh.emptystring(output_path):
         output_path = osh.join([fi, bi + "-flow.mp4"])
     _, _, output_ext = osh.folder_name_ext(output_path)
 
@@ -859,7 +870,7 @@ def extract_optical_flow(
         )
 
     flow_channels: list[np.ndarray] = [f[..., -2:] for f in flow_frames]
-    if output_width is not None:
+    if output_width is not None and output_height is not None:
         flow_channels = [
             resize_flow(flow, output_width, output_height, wavelet=wavelet)
             for flow in flow_channels

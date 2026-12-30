@@ -16,6 +16,7 @@ source and there is no second alignment implementation to keep in sync.
 from __future__ import annotations
 
 import logging
+from typing import Any
 
 import numpy as np
 
@@ -45,7 +46,8 @@ class FaceRecognizer:
 
     def __init__(self) -> None:
         self.emb_dim = SFACE_DIM
-        self._rec = None
+        # cv2.FaceRecognizerSF, imported on first use, hence Any.
+        self._rec: Any = None
 
     def _ensure(self) -> bool:
         if self._rec is not None:

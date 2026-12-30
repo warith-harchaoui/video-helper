@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **mypy checks `video_helper` in the pre-push gate and in CI.** The package now passes with the table in `pyproject.toml`, which targets Python 3.12 because NumPy 2.5 ships stubs that mypy parses only from that version. The lazy public names of `video_helper` are declared for type checkers too, so `vh.extract_frames` has its real signature. A parameter that defaults to `None` is now typed to accept it, such as `int | None` or `str | None`. `extract_optical_flow` takes its three choices as `Literal` values.
+
 ## [2.12.0] - 2026-12-29
 
 ### Changed (breaking)
