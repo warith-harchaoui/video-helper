@@ -82,10 +82,12 @@ from . import (
     extract_optical_flow,
     extract_video_chunk,
     image_loop_to_video,
+    images_to_video,
     is_valid_video_file,
     mux_audio_video,
     overlay_image,
     shrink_video,
+    slideshow,
     split_sentences,
     srt2vtt,
     video_converter,
@@ -126,7 +128,8 @@ app = FastAPI(
     title="Video Helper API",
     description=(
         "HTTP surface for the video-helper utilities: validate, dimensions, "
-        "duration, convert, chunk, black-video, image-loop, concat, overlay, "
+        "duration, convert, chunk, black-video, image-loop, images-to-video, "
+        "slideshow, concat, overlay, "
         "extract-audio, mux-audio, burn-subtitles, srt2vtt, vtt2srt, "
         "split-sentences, extract-frames, extract-flow. "
         "A minimal browser 'bench' is served at GET /gui (GET / redirects there)."
@@ -662,6 +665,164 @@ def concat(
     return FileResponse(str(dst), filename=dst.name, media_type="application/octet-stream")
 
 
+def _spool_many(
+    uploads: list[UploadFile], dest_dir: Path, stem: str, default_ext: str
+) -> list[str]:
+    """Write several uploads to distinct, position-numbered files.
+
+    ``_spool`` always writes to one fixed name, so several uploads through it
+    would overwrite each other; each one gets ``<stem>_<index><ext>`` here.
+
+    Parameters
+    ----------
+    uploads : list of UploadFile
+        The uploads, in the order the client sent them.
+    dest_dir : Path
+        The request's temp directory.
+    stem : str
+        File name prefix (``"slide"``, ``"overlay"``).
+    default_ext : str
+        Extension used when the client gave a name without one.
+
+    Returns
+    -------
+    list of str
+        The written paths, in upload order.
+    """
+    paths: list[str] = []
+    for index, upload in enumerate(uploads):
+        ext = Path(upload.filename or "").suffix or default_ext
+        dest = dest_dir / f"{stem}_{index:03d}{ext}"
+        with dest.open("wb") as fp:
+            shutil.copyfileobj(upload.file, fp)
+        paths.append(str(dest))
+    return paths
+
+
+def _parse_seconds_list(text: str, expected: int, what: str) -> list[float]:
+    """Parse ``"3, 4.5, 2"`` into floats and check there is one per file.
+
+    Parameters
+    ----------
+    text : str
+        Comma-separated seconds.
+    expected : int
+        How many values the uploads call for.
+    what : str
+        The field name, for the error.
+
+    Returns
+    -------
+    list of float
+        The parsed values.
+
+    Raises
+    ------
+    HTTPException
+        400 when a value is not a number or the count is off.
+    """
+    try:
+        values = [float(part) for part in text.split(",") if part.strip()]
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=f"{what}: not a list of numbers") from exc
+    if len(values) != expected:
+        raise HTTPException(
+            status_code=400,
+            detail=f"{what}: {len(values)} values for {expected} files",
+        )
+    return values
+
+
+@app.post("/images-to-video", tags=["actions"])
+def images_to_video_route(
+    background: BackgroundTasks,
+    files: list[UploadFile] = File(...),
+    durations: str = Form(..., description="Seconds per image, comma-separated, in order."),
+    audio: UploadFile | None = File(None),
+    frame_rate: float = Form(30),
+    duration_seconds: float | None = Form(None, alias="duration"),
+    crf: int = Form(18),
+    preset: str = Form("medium"),
+    output_format: str = Form("mp4"),
+) -> FileResponse:
+    """Encode uploaded stills, each held for its duration, into a video."""
+    tmp = _new_tmpdir()
+    with _cleanup_on_error(tmp):
+        seconds = _parse_seconds_list(durations, len(files), "durations")
+        images = _spool_many(files, tmp, "image", ".png")
+        track = _spool_many([audio], tmp, "audio", ".wav")[0] if audio is not None else None
+        dst = tmp / f"images.{output_format.lstrip('.')}"
+        images_to_video(
+            list(zip(images, seconds, strict=True)),
+            str(dst),
+            frame_rate=frame_rate,
+            crf=crf,
+            preset=preset,
+            audio=track,
+            duration=duration_seconds,
+        )
+    background.add_task(_cleanup, tmp)
+    return FileResponse(str(dst), filename=dst.name, media_type="application/octet-stream")
+
+
+@app.post("/slideshow", tags=["actions"])
+def slideshow_route(
+    background: BackgroundTasks,
+    files: list[UploadFile] = File(...),
+    durations: str = Form(..., description="Seconds per slide, comma-separated, in order."),
+    audio: UploadFile | None = File(None),
+    overlays: list[UploadFile] | None = File(None),
+    overlay_windows: str | None = Form(
+        None,
+        description='JSON list of [start, end, x, y], one per overlay upload: "[[1, 3, 0, 900]]".',
+    ),
+    transition: str = Form("fade"),
+    transition_duration: float = Form(0.5),
+    zoom: float | None = Form(None),
+    width: int | None = Form(None),
+    height: int | None = Form(None),
+    frame_rate: float = Form(30),
+    audio_delay: float = Form(0.0),
+    crf: int = Form(18),
+    preset: str = Form("slow"),
+    audio_bitrate: str = Form("160k"),
+    output_format: str = Form("mp4"),
+) -> FileResponse:
+    """Render uploaded slides with cross-fades, slow zoom, narration and timed overlays."""
+    tmp = _new_tmpdir()
+    with _cleanup_on_error(tmp):
+        seconds = _parse_seconds_list(durations, len(files), "durations")
+        slides = list(zip(_spool_many(files, tmp, "slide", ".png"), seconds, strict=True))
+        # Overlay files and their windows travel separately; pair them by position.
+        overlay_files = _spool_many(overlays or [], tmp, "overlay", ".png")
+        windows = json.loads(overlay_windows) if overlay_windows else []
+        if len(windows) != len(overlay_files):
+            raise HTTPException(
+                status_code=400,
+                detail=f"overlay_windows: {len(windows)} windows for {len(overlay_files)} overlays",
+            )
+        timed = [(png, *window) for png, window in zip(overlay_files, windows, strict=True)]
+        track = _spool_many([audio], tmp, "audio", ".wav")[0] if audio is not None else None
+        dst = tmp / f"slideshow.{output_format.lstrip('.')}"
+        slideshow(
+            slides,
+            str(dst),
+            transition=transition,
+            transition_duration=transition_duration,
+            zoom=zoom,
+            size=(width, height) if width and height else None,
+            frame_rate=frame_rate,
+            audio=track,
+            audio_delay=audio_delay,
+            overlays=timed,
+            crf=crf,
+            preset=preset,
+            audio_bitrate=audio_bitrate,
+        )
+    background.add_task(_cleanup, tmp)
+    return FileResponse(str(dst), filename=dst.name, media_type="application/octet-stream")
+
+
 @app.post("/overlay", tags=["actions"])
 def overlay(
     background: BackgroundTasks,
@@ -670,9 +831,11 @@ def overlay(
     x: str = Form("0"),
     y: str = Form("0"),
     scale_width: int | None = Form(None),
+    start: float | None = Form(None),
+    end: float | None = Form(None),
     output_format: str = Form("mp4"),
 ) -> FileResponse:
-    """Overlay a still image on the uploaded video."""
+    """Overlay a still image on the uploaded video, optionally only between start and end."""
     tmp = _new_tmpdir()
     with _cleanup_on_error(tmp):
         src = _spool(file, tmp, suffix_hint=Path(file.filename or "").suffix or ".mp4")
@@ -691,6 +854,8 @@ def overlay(
             x=x,
             y=y,
             scale_width=scale_width,
+            start=start,
+            end=end,
         )
     background.add_task(_cleanup, tmp)
     return FileResponse(str(dst), filename=dst.name, media_type="application/octet-stream")
@@ -731,9 +896,10 @@ def mux_audio(
     audio_codec: str = Form("aac"),
     audio_bitrate: str = Form("192k"),
     shortest: bool = Form(False),
+    delay: float | None = Form(None),
     output_format: str = Form("mp4"),
 ) -> FileResponse:
-    """Mux a separate audio track onto the uploaded video."""
+    """Mux a separate audio track onto the uploaded video, optionally delayed."""
     tmp = _new_tmpdir()
     with _cleanup_on_error(tmp):
         src = _spool(file, tmp, suffix_hint=Path(file.filename or "").suffix or ".mp4")
@@ -750,6 +916,7 @@ def mux_audio(
             audio_codec=audio_codec,
             audio_bitrate=audio_bitrate,
             shortest=shortest,
+            delay=delay,
         )
     background.add_task(_cleanup, tmp)
     return FileResponse(str(dst), filename=dst.name, media_type="application/octet-stream")

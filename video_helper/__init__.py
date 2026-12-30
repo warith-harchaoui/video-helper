@@ -102,6 +102,13 @@ _LAZY_EXPORTS: dict[str, str] = {
     "video_dimensions": ".main",
     "video_duration": ".main",
     "vmaf_score": ".main",
+    # .compose
+    "AudioTrack": ".compose",
+    "concat_manifest": ".compose",
+    "images_to_video": ".compose",
+    "mix_audio_tracks": ".compose",
+    "slideshow": ".compose",
+    "stack_videos": ".compose",
     # .flow
     "extract_optical_flow": ".flow",
     "iter_frame_optical_flow": ".flow",
@@ -171,6 +178,13 @@ __all__ = [
     "extract_audio_track",
     "mux_audio_video",
     "burn_subtitles",
+    # Montage from stills (compose)
+    "images_to_video",
+    "slideshow",
+    "stack_videos",
+    "mix_audio_tracks",
+    "AudioTrack",
+    "concat_manifest",
     "hw_vcodec",
     "FfmpegError",
     # Subtitles: the format layer

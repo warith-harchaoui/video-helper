@@ -34,6 +34,7 @@ appears.
   - [Concatenate](#concatenate)
   - [Overlay Image](#overlay-image)
   - [Extract / Mux Audio](#extract--mux-audio)
+  - [Montage from Stills](#montage-from-stills)
   - [Burn Subtitles](#burn-subtitles)
   - [Compress to a Target Size](#compress-to-a-target-size)
   - [Shrink at Constant Quality](#shrink-at-constant-quality)
@@ -557,6 +558,58 @@ vh.mux_audio_video("silent.mp4", "voice.wav", "final.mp4")
 
 The video stream is copied (no re-encode): fast and lossless on the
 video side.
+
+`delay=` starts the audio later and pads it with silence to the video's
+length (it re-encodes the audio, so `audio_codec="copy"` is refused):
+
+```python
+vh.mux_audio_video("silent.mp4", "voice.wav", "final.mp4", delay=1.0)
+```
+
+### Montage from Stills
+
+A frame sequence drawn at 24 fps, delivered at 30 fps with its narration:
+
+```python
+vh.images_to_video("frames/f%04d.png", "film.mp4", frame_rate=24,
+                   output_frame_rate=30, audio="narration.wav", duration=42.5)
+```
+
+Each slide of this slideshow stays for its own duration, with a 0.5 s fade
+into the next one and a slow zoom on every slide. The narration starts after
+one second. A caption PNG shows only between 2.0 s and 4.5 s:
+
+```python
+total = vh.slideshow(
+    [("slide-01.jpg", 6.2), ("slide-02.jpg", 9.75), ("slide-03.jpg", 7.0)],
+    "show.mp4",
+    transition_duration=0.5,
+    zoom=0.04,
+    size=(1080, 1080),
+    audio="narration.wav",
+    audio_delay=1.0,
+    overlays=[("caption-001.png", 2.0, 4.5, 0, 900)],
+)
+print(f"{total:.2f}")  # 22.95
+```
+
+A vertical layout (a header, slides with their own durations, caption bands
+with theirs, a still footer) over a mix of narration excerpts, each placed at its own time:
+
+```python
+vh.mix_audio_tracks(
+    [vh.AudioTrack("narration.wav", delay=0.6, start=0.0, end=4.2, tempo=1.1),
+     vh.AudioTrack("narration.wav", delay=6.0, start=4.5, end=9.0, tempo=1.1)],
+    "mix.wav",
+)
+vh.stack_videos(
+    ["header.png", [("s01.png", 6.0), ("s02.png", 5.5)],
+     [("blank.png", 0.6), ("cap-001.png", 3.2)], "footer.png"],
+    "stacked.mp4",
+    audio="mix.wav",
+    duration=11.5,
+)
+```
 
 ### Burn Subtitles
 

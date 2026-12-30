@@ -18,8 +18,22 @@ _ROOT = Path(__file__).resolve().parent.parent
 # /mcp appears once any test has imported video_helper.mcp, which mounts it on
 # this same app: a transport, not an operation.
 _META_ROUTES = {"/health", "/", "/gui"}
-_WORDS = {"eighteen": 18, "nineteen": 19, "twenty": 20, "seventeen": 17, "sixteen": 16}
-_MOTS = {"dix-huit": 18, "dix-neuf": 19, "vingt": 20, "dix-sept": 17, "seize": 16}
+_WORDS = {
+    "eighteen": 18,
+    "nineteen": 19,
+    "twenty": 20,
+    "twenty-one": 21,
+    "seventeen": 17,
+    "sixteen": 16,
+}
+_MOTS = {
+    "dix-huit": 18,
+    "dix-neuf": 19,
+    "vingt": 20,
+    "vingt-et-une": 21,
+    "dix-sept": 17,
+    "seize": 16,
+}
 
 
 def _operations() -> tuple[set[str], set[str]]:
@@ -48,7 +62,7 @@ def test_readme_counts_match_the_surfaces() -> None:
     commands, _ = _operations()
     en = (_ROOT / "README.md").read_text(encoding="utf-8")
     fr = (_ROOT / "LISEZMOI.md").read_text(encoding="utf-8")
-    m_en = re.search(r"the (\w+) CLI\s+subcommands and the (\w+) HTTP routes", en)
+    m_en = re.search(r"the ([\w-]+) CLI\s+subcommands and the ([\w-]+) HTTP routes", en)
     m_fr = re.search(
         r"les ([\w-]+)\s+sous-commandes de la CLI répondent une à une aux ([\w-]+)", fr
     )

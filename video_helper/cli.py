@@ -18,6 +18,8 @@ Subcommands
 - ``shrink``        — HEVC re-encode kept only if lighter and faithful (VMAF)
 - ``image-loop``    — loop a still image into a silent clip
 - ``concat``        — concatenate several videos head-to-tail
+- ``images-to-video``: a frame pattern, or stills each held for its duration, into a video
+- ``slideshow``: stills with cross-fades, slow zoom, delayed narration, timed overlays
 - ``overlay``       — overlay a still image on a video (watermark / cursor)
 - ``extract-audio`` — dump the audio track of a video
 - ``mux-audio``     — mux a separate audio track onto a video
@@ -45,6 +47,8 @@ Usage Example
 >>> #   video-helper black          --duration 3 --width 1920 --height 1080 --output buffer.mp4
 >>> #   video-helper image-loop     --image title.png --duration 4 --output title.mp4
 >>> #   video-helper concat         --inputs a.mp4 b.mp4 c.mp4 --output final.mp4
+>>> #   video-helper images-to-video --pattern 'frames/f%04d.png' --frame-rate 24 --output out.mp4
+>>> #   video-helper slideshow      --slide a.png 3 --slide b.png 4.5 --zoom 0.04 --output show.mp4
 >>> #   video-helper overlay        --input clip.mp4 --image logo.png --output marked.mp4
 >>> #   video-helper extract-audio  --input clip.mp4 --output audio.wav
 >>> #   video-helper mux-audio      --input silent.mp4 --audio voice.wav --output final.mp4
@@ -80,10 +84,12 @@ from . import (
     extract_optical_flow,
     extract_video_chunk,
     image_loop_to_video,
+    images_to_video,
     is_valid_video_file,
     mux_audio_video,
     overlay_image,
     shrink_video,
+    slideshow,
     split_sentences,
     srt2vtt,
     video_converter,
@@ -550,6 +556,130 @@ def concat(
 
 
 # ---------------------------------------------------------------------------
+# images-to-video
+# ---------------------------------------------------------------------------
+
+
+@cli.command("images-to-video")
+@click.option(
+    "--pattern",
+    default=None,
+    help="Frames on disk as a printf pattern, e.g. 'frames/f%04d.png'.",
+)
+@click.option(
+    "--image",
+    "images",
+    multiple=True,
+    type=(click.Path(exists=True), float),
+    help="IMAGE SECONDS: one still and how long it shows. Repeat in order.",
+)
+@click.option("--output", required=True, type=click.Path())
+@click.option("--frame-rate", "frame_rate", type=float, default=30, show_default=True)
+@click.option("--output-frame-rate", "output_frame_rate", type=float, default=None)
+@click.option("--audio", type=click.Path(exists=True), default=None)
+@click.option("--duration", "duration_", type=float, default=None)
+@click.option("--crf", type=int, default=18, show_default=True)
+@click.option("--preset", default="medium", show_default=True)
+def images_to_video_cmd(
+    pattern: str | None,
+    images: tuple[tuple[str, float], ...],
+    output: str,
+    frame_rate: float,
+    output_frame_rate: float | None,
+    audio: str | None,
+    duration_: float | None,
+    crf: int,
+    preset: str,
+) -> None:
+    """Encode a frame pattern, or stills each held for its duration, into a video."""
+    # Exactly one source: a pattern or a list of timed stills.
+    if bool(pattern) == bool(images):
+        raise click.UsageError("Give either --pattern or one --image IMAGE SECONDS per still.")
+    images_to_video(
+        pattern if pattern else list(images),
+        output,
+        frame_rate=frame_rate,
+        output_frame_rate=output_frame_rate,
+        crf=crf,
+        preset=preset,
+        audio=audio,
+        duration=duration_,
+    )
+    click.echo(output)
+
+
+# ---------------------------------------------------------------------------
+# slideshow
+# ---------------------------------------------------------------------------
+
+
+@cli.command("slideshow")
+@click.option(
+    "--slide",
+    "slides",
+    multiple=True,
+    required=True,
+    type=(click.Path(exists=True), float),
+    help="IMAGE SECONDS: one slide and how long it stays. Repeat in order.",
+)
+@click.option("--output", required=True, type=click.Path())
+@click.option("--transition", default="fade", show_default=True, help="xfade name, or 'none'.")
+@click.option("--transition-duration", "transition_duration", type=float, default=0.5)
+@click.option("--zoom", type=float, default=None, help="Slow zoom gained per slide, e.g. 0.04.")
+@click.option("--width", type=int, default=None)
+@click.option("--height", type=int, default=None)
+@click.option("--frame-rate", "frame_rate", type=float, default=30, show_default=True)
+@click.option("--audio", type=click.Path(exists=True), default=None)
+@click.option("--audio-delay", "audio_delay", type=float, default=0.0, show_default=True)
+@click.option(
+    "--overlay",
+    "overlays",
+    multiple=True,
+    type=(click.Path(exists=True), float, float, str, str),
+    help="PNG START END X Y: an overlay shown between START and END. Repeatable.",
+)
+@click.option("--crf", type=int, default=18, show_default=True)
+@click.option("--preset", default="slow", show_default=True)
+@click.option("--audio-bitrate", "audio_bitrate", default="160k", show_default=True)
+def slideshow_cmd(
+    slides: tuple[tuple[str, float], ...],
+    output: str,
+    transition: str,
+    transition_duration: float,
+    zoom: float | None,
+    width: int | None,
+    height: int | None,
+    frame_rate: float,
+    audio: str | None,
+    audio_delay: float,
+    overlays: tuple[tuple[str, float, float, str, str], ...],
+    crf: int,
+    preset: str,
+    audio_bitrate: str,
+) -> None:
+    """Render stills as a slideshow: cross-fades, slow zoom, narration, overlays."""
+    # A size is all or nothing: one side alone cannot letterbox.
+    if (width is None) != (height is None):
+        raise click.UsageError("Give both --width and --height, or neither.")
+    total = slideshow(
+        list(slides),
+        output,
+        transition=transition,
+        transition_duration=transition_duration,
+        zoom=zoom,
+        size=(width, height) if width is not None else None,
+        frame_rate=frame_rate,
+        audio=audio,
+        audio_delay=audio_delay,
+        overlays=list(overlays),
+        crf=crf,
+        preset=preset,
+        audio_bitrate=audio_bitrate,
+    )
+    click.echo(f"{output}\t{total:.3f}")
+
+
+# ---------------------------------------------------------------------------
 # overlay
 # ---------------------------------------------------------------------------
 
@@ -561,7 +691,18 @@ def concat(
 @click.option("--x", default="0", show_default=True)
 @click.option("--y", default="0", show_default=True)
 @click.option("--scale-width", "scale_width", type=int, default=None)
-def overlay(input_: str, image: str, output: str, x: str, y: str, scale_width: int | None) -> None:
+@click.option("--start", type=float, default=None, help="Show the image from this second.")
+@click.option("--end", type=float, default=None, help="Hide the image after this second.")
+def overlay(
+    input_: str,
+    image: str,
+    output: str,
+    x: str,
+    y: str,
+    scale_width: int | None,
+    start: float | None,
+    end: float | None,
+) -> None:
     """Overlay a still image on a video."""
     overlay_image(
         input_video=input_,
@@ -570,6 +711,8 @@ def overlay(input_: str, image: str, output: str, x: str, y: str, scale_width: i
         x=x,
         y=y,
         scale_width=scale_width,
+        start=start,
+        end=end,
     )
     click.echo(output)
 
@@ -609,6 +752,12 @@ def extract_audio(input_: str, output: str, sample_rate: int, channels: int, enc
 @click.option("--audio-codec", "audio_codec", default="aac", show_default=True)
 @click.option("--audio-bitrate", "audio_bitrate", default="192k", show_default=True)
 @click.option("--shortest", is_flag=True, default=False)
+@click.option(
+    "--delay",
+    type=float,
+    default=None,
+    help="Start the audio this many seconds in, padded to the video's length.",
+)
 def mux_audio(
     input_: str,
     audio: str,
@@ -616,6 +765,7 @@ def mux_audio(
     audio_codec: str,
     audio_bitrate: str,
     shortest: bool,
+    delay: float | None,
 ) -> None:
     """Mux a separate audio track onto a video."""
     mux_audio_video(
@@ -625,6 +775,7 @@ def mux_audio(
         audio_codec=audio_codec,
         audio_bitrate=audio_bitrate,
         shortest=shortest,
+        delay=delay,
     )
     click.echo(output)
 

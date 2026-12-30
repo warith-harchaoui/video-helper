@@ -3107,6 +3107,9 @@ def black_video(
     height: int,
     output_video: str,
     frame_rate: int = 30,
+    *,
+    crf: int = 20,
+    preset: str = "medium",
 ) -> None:
     """
     Generate a silent solid-black video of ``duration`` seconds.
@@ -3124,6 +3127,10 @@ def black_video(
         Path to the output video file (.mp4 recommended).
     frame_rate : int, optional
         Output frame rate (default 30).
+    crf : int, optional
+        x264 quality, lower is better (default 20).
+    preset : str, optional
+        x264 preset (default ``"medium"``).
 
     Notes
     -----
@@ -3147,9 +3154,7 @@ def black_video(
     _run(
         ffmpeg.input(
             f"color=c=black:s={width}x{height}:r={frame_rate}", f="lavfi", t=duration
-        ).output(
-            output_video, vcodec="libx264", pix_fmt="yuv420p", preset="medium", crf=20, an=None
-        )
+        ).output(output_video, vcodec="libx264", pix_fmt="yuv420p", preset=preset, crf=crf, an=None)
     )
     assert is_valid_video_file(output_video), f"Failed to write black_video:\n\t{output_video}"
 
@@ -3161,6 +3166,9 @@ def image_loop_to_video(
     frame_rate: int = 30,
     width: int = None,
     height: int = None,
+    *,
+    crf: int = 20,
+    preset: str = "medium",
 ) -> None:
     """
     Loop a still image for ``duration`` seconds into a silent video.
@@ -3178,6 +3186,10 @@ def image_loop_to_video(
     width, height : int, optional
         If both provided, the image is letterboxed (scale + pad with black)
         to the target viewport. Width and height are rounded down to even.
+    crf : int, optional
+        x264 quality, lower is better (default 20).
+    preset : str, optional
+        x264 preset (default ``"medium"``).
 
     Notes
     -----
@@ -3196,8 +3208,8 @@ def image_loop_to_video(
     out_kwargs = {
         "vcodec": "libx264",
         "pix_fmt": "yuv420p",
-        "preset": "medium",
-        "crf": 20,
+        "preset": preset,
+        "crf": crf,
         "an": None,
         "t": duration,
     }
@@ -3235,6 +3247,9 @@ def concat_videos(
     output_video: str,
     reencode: bool = True,
     frame_rate: int = None,
+    *,
+    crf: int = 20,
+    preset: str = "medium",
 ) -> None:
     """
     Concatenate ``input_videos`` end-to-end into ``output_video``.
@@ -3254,6 +3269,10 @@ def concat_videos(
         the inputs are guaranteed bit-identical containers.
     frame_rate : int, optional
         Force this output frame rate (only used when ``reencode=True``).
+    crf : int, optional
+        x264 quality when re-encoding, lower is better (default 20).
+    preset : str, optional
+        x264 preset when re-encoding (default ``"medium"``).
 
     Notes
     -----
@@ -3285,8 +3304,8 @@ def concat_videos(
                 {
                     "vcodec": "libx264",
                     "pix_fmt": "yuv420p",
-                    "preset": "medium",
-                    "crf": 20,
+                    "preset": preset,
+                    "crf": crf,
                     "acodec": "aac",
                 }
             )
@@ -3307,6 +3326,11 @@ def overlay_image(
     x: str = "0",
     y: str = "0",
     scale_width: int = None,
+    start: float | None = None,
+    end: float | None = None,
+    *,
+    crf: int = 20,
+    preset: str = "medium",
 ) -> None:
     """
     Overlay a still image (PNG with alpha works) on top of a video.
@@ -3329,6 +3353,14 @@ def overlay_image(
         If provided, scale the overlay to this width keeping aspect ratio
         — useful for cursor PNGs that come at a different size than the
         target frame.
+    start, end : float, optional
+        Show the overlay only from ``start`` to ``end`` seconds (ffmpeg's
+        ``enable='between(t,start,end)'``). Either side may stay open;
+        both ``None`` (the default) shows it for the whole video.
+    crf : int, optional
+        x264 quality, lower is better (default 20).
+    preset : str, optional
+        x264 preset (default ``"medium"``).
 
     Notes
     -----
@@ -3342,7 +3374,11 @@ def overlay_image(
     >>> overlay_image("clip.mp4", "cursor.png", "out.mp4",
     ...               x="if(lt(t,2),100,400)", y="200",
     ...               scale_width=24)
+    >>> overlay_image("clip.mp4", "badge.png", "out.mp4", start=1.0, end=3.5)
     """
+    # Imported here: compose imports this module, so a top-level import loops.
+    from .compose import _enable_expression
+
     _refuse_output_over_input(output_video, [input_video, image])
     osh.checkfile(input_video, msg=f"Input video not found: {input_video}")
     osh.checkfile(image, msg=f"Overlay image not found: {image}")
@@ -3351,9 +3387,14 @@ def overlay_image(
     in_img = ffmpeg.input(image)
     if scale_width:
         in_img = in_img.filter("scale", scale_width, -1)
-    overlaid = ffmpeg.overlay(in_v.video, in_img, x=x, y=y, eval="frame", format="auto")
+    # An optional time window: the overlay is drawn only while it is open.
+    window = _enable_expression(start, end)
+    overlay_kwargs = {"x": x, "y": y, "eval": "frame", "format": "auto"}
+    if window is not None:
+        overlay_kwargs["enable"] = window
+    overlaid = ffmpeg.overlay(in_v.video, in_img, **overlay_kwargs)
 
-    out_kwargs = {"vcodec": "libx264", "pix_fmt": "yuv420p", "preset": "medium", "crf": 20}
+    out_kwargs = {"vcodec": "libx264", "pix_fmt": "yuv420p", "preset": preset, "crf": crf}
     # Preserve the original audio stream if present (probe lazily).
     has_audio = video_dimensions(input_video).get("has_sound", False)
     if has_audio:
@@ -3432,6 +3473,7 @@ def mux_audio_video(
     audio_codec: str = "aac",
     audio_bitrate: str = "192k",
     shortest: bool = False,
+    delay: float | None = None,
 ) -> None:
     """
     Mux a separate audio track onto a (typically silent) video.
@@ -3455,6 +3497,10 @@ def mux_audio_video(
         If ``True``, the output stops when the shorter of the two streams
         ends. If ``False`` (default), the output keeps the video length and
         the audio is padded with silence (or truncated) by the muxer.
+    delay : float, optional
+        Start the audio this many seconds after the video starts. The track
+        is then padded with silence, or cut, to the exact length of the
+        video. Needs a re-encode, so ``audio_codec="copy"`` is refused.
 
     Notes
     -----
@@ -3465,19 +3511,34 @@ def mux_audio_video(
     Examples
     --------
     >>> mux_audio_video("silent.mp4", "voice.wav", "final.mp4")
+    >>> mux_audio_video("silent.mp4", "voice.wav", "final.mp4", delay=1.0)
     """
     _refuse_output_over_input(output_video, [input_video, input_audio])
     osh.checkfile(input_video, msg=f"Input video not found: {input_video}")
     osh.checkfile(input_audio, msg=f"Input audio not found: {input_audio}")
 
+    # A delay goes through audio filters, which a stream copy cannot carry.
+    if delay is not None and audio_codec == "copy":
+        raise ValueError("mux_audio_video: delay needs a re-encode, not audio_codec='copy'")
+
     in_v = ffmpeg.input(input_video)
     in_a = ffmpeg.input(input_audio)
+    audio = in_a.audio
     out_kwargs = {"vcodec": "copy", "acodec": audio_codec}
+    if delay is not None:
+        # Imported here: compose imports this module, so a top-level import loops.
+        from .compose import _check_seconds, _delayed, _seconds_text
+
+        _check_seconds(delay, "delay", allow_zero=True)
+        # Delay, then pad with endless silence: -t at the video's length ends
+        # the output exactly with the picture.
+        audio = _delayed(audio, delay).filter("apad")
+        out_kwargs["t"] = _seconds_text(video_duration(input_video))
     if audio_codec != "copy":
         out_kwargs["audio_bitrate"] = audio_bitrate
     if shortest:
         out_kwargs["shortest"] = None
-    _run(ffmpeg.output(in_v.video, in_a.audio, output_video, **out_kwargs))
+    _run(ffmpeg.output(in_v.video, audio, output_video, **out_kwargs))
     assert is_valid_video_file(output_video), f"Failed to write mux_audio_video:\n\t{output_video}"
 
 
@@ -3486,6 +3547,9 @@ def burn_subtitles(
     subtitles_file: str,
     output_video: str,
     force_style: str = None,
+    *,
+    crf: int = 20,
+    preset: str = "medium",
 ) -> None:
     """
     Burn subtitles from an .srt / .vtt / .ass file into the video frames.
@@ -3516,6 +3580,10 @@ def burn_subtitles(
         global property of a VTT/ASS file without editing it. Per-cue
         colors from VTT/ASS still win against ``force_style`` keys they
         explicitly set.
+    crf : int, optional
+        x264 quality, lower is better (default 20).
+    preset : str, optional
+        x264 preset (default ``"medium"``).
 
     Notes
     -----
@@ -3586,8 +3654,8 @@ def burn_subtitles(
     out_kwargs = {
         "vcodec": "libx264",
         "pix_fmt": "yuv420p",
-        "preset": "medium",
-        "crf": 20,
+        "preset": preset,
+        "crf": crf,
         "vf": vf,
     }
     if has_audio:

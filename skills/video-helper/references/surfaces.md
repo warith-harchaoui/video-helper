@@ -10,7 +10,8 @@ import video_helper as vh
 `is_valid_video_file`, `video_dimensions`, `video_duration`, `video_converter`,
 `extract_video_chunk`, `compress_video`, `black_video`, `image_loop_to_video`,
 `concat_videos`, `overlay_image`, `extract_audio_track`, `mux_audio_video`,
-`burn_subtitles`, `srt2vtt`, `extract_frames`, `dump_frames`,
+`burn_subtitles`, `images_to_video`, `slideshow`, `stack_videos`,
+`mix_audio_tracks`, `AudioTrack`, `concat_manifest`, `srt2vtt`, `extract_frames`, `dump_frames`,
 `extract_unique_colors`, `extract_optical_flow`, `iter_frame_optical_flow`,
 `resize_flow`, `hw_vcodec`, and the timed-text layer: `Cue`, `parse`,
 `write`, `write_vtt`, `write_srt`, `vtt2srt`, `format_timestamp`,
@@ -35,7 +36,8 @@ uvicorn video_helper.api:app --port 8000   # OpenAPI docs at /docs
 ```
 
 One route per operation: `/validate`, `/dimensions`, `/duration`, `/convert`,
-`/compress`, `/chunk`, `/black`, `/image-loop`, `/concat`, `/overlay`,
+`/compress`, `/chunk`, `/black`, `/image-loop`, `/images-to-video`, `/slideshow`,
+`/concat`, `/overlay`,
 `/extract-audio`, `/mux-audio`, `/burn-subs`, `/srt2vtt`, `/vtt2srt`,
 `/split-sentences`, `/extract-frames`, `/extract-flow`, plus `/health`, `/`
 and `/gui`.

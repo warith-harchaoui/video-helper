@@ -27,6 +27,10 @@ colour-grade, and the only models it runs on frames are its own optical flow
 | HEVC re-encode kept only if lighter and faithful (VMAF) | `video-helper shrink` | `shrink_video` | `POST /shrink` |
 | Loop a still image into a clip | `video-helper image-loop` | `image_loop_to_video` | `POST /image-loop` |
 | Concatenate clips head-to-tail | `video-helper concat` | `concat_videos` | `POST /concat` |
+| Frames or timed stills → video | `video-helper images-to-video` | `images_to_video` | `POST /images-to-video` |
+| Slideshow: cross-fades, slow zoom, narration, timed overlays | `video-helper slideshow` | `slideshow` | `POST /slideshow` |
+| Stack videos / stills top to bottom or side by side | library only | `stack_videos` | library only |
+| Mix several audio tracks, each at its own time | library only | `mix_audio_tracks` | library only |
 | Overlay a still image (watermark) | `video-helper overlay` | `overlay_image` | `POST /overlay` |
 | Rip the audio track | `video-helper extract-audio` | `extract_audio_track` | `POST /extract-audio` |
 | Mux a new audio track on | `video-helper mux-audio` | `mux_audio_video` | `POST /mux-audio` |
@@ -40,7 +44,7 @@ colour-grade, and the only models it runs on frames are its own optical flow
 | Dense optical flow (video or `.npy`) | `video-helper extract-flow` | `extract_optical_flow` / `iter_frame_optical_flow` | `POST /extract-flow` |
 | Match a diarized voice to an on-screen face | — | `video_helper.faces.active_speaker_map` | — |
 
-Every operation above with an HTTP route, except `vtt2srt` and
+Every operation above with an HTTP route, except `images-to-video`, `slideshow`, `vtt2srt` and
 `split-sentences`, is also reachable through the browser GUI at `GET /gui`. The
 HTTP API and the GUI need the `[api]` extra; `video-helper-mcp` (the `[mcp]`
 extra) serves the same app with the MCP endpoint at `/mcp`, bound to `--host` /

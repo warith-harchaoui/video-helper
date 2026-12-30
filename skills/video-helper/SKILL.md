@@ -4,8 +4,8 @@ description: >-
   Transform video files locally with ffmpeg and OpenCV. Validate, probe
   dimensions / fps / duration, re-encode and resize, cut a [start, end] slice,
   two-pass compress to a target file size, shrink to HEVC under a VMAF
-  quality gate, synthesize a black clip, loop a
-  still image into a clip, concatenate, overlay a watermark, rip or mux an
+  quality gate, synthesize a black clip, loop
+  stills into a clip or slideshow, concatenate, overlay a watermark, rip or mux an
   audio track, burn subtitles, convert SRT to WebVTT, extract frames as arrays
   or images, and compute optical flow. Use when the user says "convert this mov
   to mp4", "resize to 720p", "trim from 10s to 20s", "get it under 100 MB",
@@ -69,9 +69,13 @@ install ffmpeg`, Windows 🪟 `winget install Gyan.FFmpeg`.
 | Solid-black filler clip | `video-helper black` | `black_video` |
 | Still image → clip | `video-helper image-loop` | `image_loop_to_video` |
 | Concatenate clips | `video-helper concat` | `concat_videos` |
-| Watermark / badge | `video-helper overlay` | `overlay_image` |
+| Frames or timed stills → video | `video-helper images-to-video` | `images_to_video` |
+| Slideshow (fades, zoom, narration, overlays) | `video-helper slideshow` | `slideshow` |
+| Stack streams (header, slides, footer) | library only | `stack_videos` |
+| Mix audio tracks at their own times | library only | `mix_audio_tracks` |
+| Watermark / badge (optionally timed) | `video-helper overlay` | `overlay_image` |
 | Rip the audio track | `video-helper extract-audio` | `extract_audio_track` |
-| Attach / replace audio | `video-helper mux-audio` | `mux_audio_video` |
+| Attach / replace audio (optionally delayed) | `video-helper mux-audio` | `mux_audio_video` |
 | Burn subtitles into frames | `video-helper burn-subs` | `burn_subtitles` |
 | SRT → WebVTT (+ CSS) | `video-helper srt2vtt` | `srt2vtt` |
 | WebVTT → SRT | `video-helper vtt2srt` | `vtt2srt` |

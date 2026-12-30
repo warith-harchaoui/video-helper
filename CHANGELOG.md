@@ -16,6 +16,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Montage from stills, in one encode.** The new module `video_helper.compose` holds the operations that assemble many inputs into one ffmpeg graph. Each output is H.264 `yuv420p` with `+faststart`, its sound AAC.
+  - `images_to_video(images, output_video, frame_rate=30, *, output_frame_rate=None, crf=18, preset="medium", audio=None, audio_bitrate="160k", duration=None)` encodes a frame pattern such as `f%04d.png`, or a list of `(image, seconds)` pairs.
+  - `slideshow(slides, output_video, *, transition="fade", transition_duration=0.5, zoom=None, size=None, frame_rate=30, audio=None, audio_delay=0.0, overlays=None, crf=18, preset="slow", audio_bitrate="160k")` joins `(image, seconds)` slides with `xfade`. A slow zoom (`zoom=0.04`) is optional. The narration starts after `audio_delay`, padded with silence or cut to the video. Overlays `(png, start, end, x, y)` show only inside their window. It returns the length in seconds. A transition longer than a slide is refused with a sentence that names the slide.
+  - `stack_videos(inputs, output_video, *, axis="vertical", ...)` stacks videos, looped stills and `(image, seconds)` lists with `vstack` or `hstack`; a part that ends early holds its last frame.
+  - `mix_audio_tracks(tracks, output_audio, *, duration=None, sample_rate=None)` sums `AudioTrack(path, delay, start, end, tempo)` entries without the level drop of `amix`'s default. audio-helper has no such mix, so it lives here.
+  - The concat manifests quote every path, so an apostrophe, a space, an accent or an emoji in a path works. `concat_manifest` is exported for callers that write their own.
+- **`video-helper images-to-video` and `video-helper slideshow`**, with the HTTP routes `/images-to-video` and `/slideshow` (MCP tools too). The CLI and the HTTP surface now count twenty-one operations each.
+- **`overlay_image(start=, end=)`** limits the overlay to a time window (`enable='between(t,start,end)'`), from the CLI (`--start`, `--end`) and over HTTP too.
+- **`mux_audio_video(delay=)`** starts the audio later and pads it with silence to the length of the video (`--delay` on the CLI, `delay` over HTTP).
+- **`crf=` and `preset=`** on `black_video`, `image_loop_to_video`, `concat_videos`, `overlay_image` and `burn_subtitles`. The defaults (20, `"medium"`) keep the earlier output.
 - **The input file is positional.** `video-helper duration clip.mp4` works as with ffmpeg, on every subcommand that takes one input. `--input` is still accepted, though giving both is a usage error. The examples use the short form.
 
 ### Changed
