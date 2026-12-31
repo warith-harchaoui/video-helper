@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.13.0] - 2026-12-31
+
 ### Changed
 
 - **The library loads on Windows.** `video_helper.main` imported `fcntl` at its top, so its first use on Windows raised `ModuleNotFoundError`. The encode lock now comes from `osh.file_lock`, which takes `msvcrt.locking` where `fcntl` does not exist. A pass that waits for the lock checks it again every 0.2 to 0.6 s.
